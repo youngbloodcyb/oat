@@ -217,6 +217,10 @@ export function useBoardRealtime({
           useCommentStore.getState().addComment(event.thread, event.comment);
         } else if (event.type === "comment.resolved") {
           useCommentStore.getState().removeThread(event.threadId);
+        } else if (event.type === "comment.moved") {
+          useCommentStore
+            .getState()
+            .setThreadPosition(event.threadId, event.position);
         } else if (event.type === "access.changed") {
           if (event.role === null) {
             revokedRef.current = true;

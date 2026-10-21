@@ -192,3 +192,35 @@ export async function resolveCommentThread(input: {
     threadId: thread.id,
   });
 }
+
+/**
+ * Moves a thread's pin. Same rule as resolving: editors and the owner can
+ * move any thread; viewers only the ones they started.
+ */
+export async function moveCommentThread(input: {
+  threadId: string;
+  position: { x: number; y: number };
+}): Promise<void> {
+  const currentUser = await requireUser();
+  const parsed = z
+    .object({ threadId: idSchema, position: realtimePositionSchema })
+    .parse(input);
+  const { thread, access } = await requireThreadAccess(
+    parsed.threadId,
+    currentUser.id,
+  );
+  if (access.role === "viewer" && thread.userId !== currentUser.id) {
+    throw new Error("Forbidden");
+  }
+
+  await db
+    .update(commentThreads)
+    .set({ positionX: parsed.position.x, positionY: parsed.position.y })
+    .where(eq(commentThreads.id, thread.id));
+  await publishCommentEvent({
+    type: "comment.moved",
+    boardId: thread.boardId,
+    threadId: thread.id,
+    position: parsed.position,
+  });
+}

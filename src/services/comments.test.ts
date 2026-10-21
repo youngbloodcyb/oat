@@ -17,6 +17,7 @@ vi.mock("@/db", () => ({
     select: vi.fn(),
     insert: vi.fn(),
     delete: vi.fn(),
+    update: vi.fn(),
     transaction: vi.fn(),
   },
 }));
@@ -28,6 +29,7 @@ import { publishCommentEvent } from "@/lib/realtime-redis";
 import { requireBoardAccess } from "@/services/board-access";
 import {
   createCommentThread,
+  moveCommentThread,
   replyToCommentThread,
   resolveCommentThread,
 } from "./comments";
@@ -40,7 +42,14 @@ const mockPublishCommentEvent = vi.mocked(publishCommentEvent);
 function chainable(value: unknown) {
   const promise = Promise.resolve(value) as Promise<unknown> &
     Record<string, ReturnType<typeof vi.fn>>;
-  for (const method of ["from", "innerJoin", "where", "orderBy", "limit"]) {
+  for (const method of [
+    "from",
+    "innerJoin",
+    "where",
+    "orderBy",
+    "limit",
+    "set",
+  ]) {
     promise[method] = vi.fn().mockReturnValue(promise);
   }
   promise.values = vi.fn().mockResolvedValue(undefined);
@@ -175,6 +184,32 @@ describe("comments", () => {
       type: "comment.resolved",
       boardId: board.id,
       threadId: thread.id,
+    });
+  });
+
+  it("keeps viewers from moving someone else's thread", async () => {
+    db.select.mockReturnValue(chainable([thread]));
+
+    await expect(
+      moveCommentThread({ threadId: thread.id, position: { x: 5, y: 6 } }),
+    ).rejects.toThrow("Forbidden");
+    expect(db.update).not.toHaveBeenCalled();
+    expect(mockPublishCommentEvent).not.toHaveBeenCalled();
+  });
+
+  it("lets a viewer move their own thread and broadcasts it", async () => {
+    db.select.mockReturnValue(chainable([{ ...thread, userId: viewer.id }]));
+    const update = chainable(undefined);
+    db.update.mockReturnValue(update);
+
+    await moveCommentThread({ threadId: thread.id, position: { x: 5, y: 6 } });
+
+    expect(update.set).toHaveBeenCalledWith({ positionX: 5, positionY: 6 });
+    expect(mockPublishCommentEvent).toHaveBeenCalledWith({
+      type: "comment.moved",
+      boardId: board.id,
+      threadId: thread.id,
+      position: { x: 5, y: 6 },
     });
   });
 });

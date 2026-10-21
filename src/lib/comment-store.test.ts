@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/services/comments", () => ({
   createCommentThread: vi.fn(),
   listCommentThreads: vi.fn(),
+  moveCommentThread: vi.fn(),
   replyToCommentThread: vi.fn(),
   resolveCommentThread: vi.fn(),
 }));
@@ -10,10 +11,12 @@ vi.mock("@/services/comments", () => ({
 import type { BoardCommentThread, CommentAuthor } from "@/lib/comments";
 import {
   createCommentThread,
+  moveCommentThread,
   replyToCommentThread,
   resolveCommentThread,
 } from "@/services/comments";
 import {
+  moveThread,
   postCommentReply,
   postCommentThread,
   resolveThread,
@@ -23,6 +26,7 @@ import {
 const mockCreate = vi.mocked(createCommentThread);
 const mockReply = vi.mocked(replyToCommentThread);
 const mockResolve = vi.mocked(resolveCommentThread);
+const mockMove = vi.mocked(moveCommentThread);
 
 const author: CommentAuthor = { id: "user-a", name: "Ada", image: null };
 
@@ -158,6 +162,22 @@ describe("optimistic comments", () => {
     save.reject(new Error("nope"));
     await expect(resolving).rejects.toThrow("nope");
     expect(state().threads).toEqual([saved]);
+  });
+
+  it("moves a pin right away and puts it back on failure", async () => {
+    const save = deferred<void>();
+    mockMove.mockReturnValue(save.promise);
+
+    const moving = moveThread(saved, { x: 40, y: 50 });
+    expect(state().threads[0]?.position).toEqual({ x: 40, y: 50 });
+
+    save.reject(new Error("nope"));
+    await expect(moving).rejects.toThrow("nope");
+    expect(mockMove).toHaveBeenCalledWith({
+      threadId: saved.id,
+      position: { x: 40, y: 50 },
+    });
+    expect(state().threads[0]?.position).toEqual(saved.position);
   });
 
   it("keeps unsaved comments when the server list is reloaded", () => {

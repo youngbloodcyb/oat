@@ -86,6 +86,11 @@ export type RealtimeCommentEvent = RealtimeEventBase &
         comment: BoardComment;
       }
     | { type: "comment.resolved"; threadId: string }
+    | {
+        type: "comment.moved";
+        threadId: string;
+        position: { x: number; y: number };
+      }
   );
 
 export type RealtimePresenceChangedEvent = RealtimeEventBase & {

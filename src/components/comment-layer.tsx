@@ -5,6 +5,7 @@ import { useStore, useViewport } from "@xyflow/react";
 import {
   type CSSProperties,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   useEffect,
   useRef,
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import {
   loadCommentThreads,
+  moveThread,
   postCommentReply,
   postCommentThread,
   resolveThread,
@@ -32,6 +34,10 @@ import { cn } from "@/lib/utils";
 const PIN_SIZE = 32;
 const CARD_WIDTH = 288;
 const CARD_GAP = 8;
+// How far (screen px) a pin must travel before a press counts as a drag.
+const DRAG_THRESHOLD = 4;
+
+type Delta = { x: number; y: number };
 
 function timeAgo(iso: string): string {
   const seconds = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
@@ -75,25 +81,77 @@ function Avatar({
   );
 }
 
-/** A speech-bubble pin whose pointed bottom-left corner marks the spot. */
+/**
+ * A speech-bubble pin whose pointed bottom-left corner marks the spot. With
+ * `onDrag`, it can be dragged; deltas are in screen px from where the press
+ * started, and a drag doesn't also count as a click.
+ */
 function Pin({
   author,
   active,
   onClick,
+  onDrag,
+  onDragEnd,
   style,
 }: {
   author?: CommentAuthor;
   active: boolean;
   onClick?: () => void;
+  onDrag?: (delta: Delta) => void;
+  onDragEnd?: (delta: Delta) => void;
   style: CSSProperties;
 }) {
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const dragged = useRef(false);
+
+  const deltaFrom = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = press.current;
+    return start
+      ? { x: event.clientX - start.x, y: event.clientY - start.y }
+      : { x: 0, y: 0 };
+  };
+
   return (
     <button
       type="button"
       aria-label={author ? `Comment by ${author.name}` : "New comment"}
-      onClick={onClick}
+      onClick={() => {
+        if (dragged.current) {
+          dragged.current = false;
+          return;
+        }
+        onClick?.();
+      }}
+      onPointerDown={(event) => {
+        if (!onDrag || event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        press.current = { x: event.clientX, y: event.clientY, moved: false };
+      }}
+      onPointerMove={(event) => {
+        const start = press.current;
+        if (!start) return;
+        const delta = deltaFrom(event);
+        if (!start.moved && Math.hypot(delta.x, delta.y) < DRAG_THRESHOLD) {
+          return;
+        }
+        start.moved = true;
+        onDrag?.(delta);
+      }}
+      onPointerUp={(event) => {
+        const start = press.current;
+        const delta = deltaFrom(event);
+        press.current = null;
+        if (!start?.moved) return;
+        dragged.current = true;
+        onDragEnd?.(delta);
+      }}
+      onPointerCancel={() => {
+        if (press.current?.moved) onDragEnd?.({ x: 0, y: 0 });
+        press.current = null;
+      }}
       className={cn(
-        "pointer-events-auto absolute flex items-center justify-center rounded-full rounded-bl-none bg-primary shadow-md ring-2 ring-white transition-transform hover:scale-105",
+        "pointer-events-auto absolute flex touch-none items-center justify-center rounded-full rounded-bl-none bg-primary shadow-md ring-2 ring-white transition-transform hover:scale-105",
+        onDrag && "cursor-grab active:cursor-grabbing",
         active && "scale-110 hover:scale-110",
       )}
       style={{ width: PIN_SIZE, height: PIN_SIZE, ...style }}
@@ -313,9 +371,26 @@ export function CommentLayer({
       })),
     );
 
+  // The pin being dragged and where it is now, before the move is saved.
+  const [dragging, setDragging] = useState<{
+    threadId: string;
+    position: { x: number; y: number };
+  } | null>(null);
+
   useEffect(() => {
     void loadCommentThreads(boardId);
   }, [boardId]);
+
+  const draggedTo = (thread: BoardCommentThread, delta: Delta) => ({
+    x: thread.position.x + delta.x / viewport.zoom,
+    y: thread.position.y + delta.y / viewport.zoom,
+  });
+
+  const positionOf = (thread: BoardCommentThread) =>
+    dragging?.threadId === thread.id ? dragging.position : thread.position;
+
+  const canMove = (thread: BoardCommentThread) =>
+    canEdit || thread.author.id === currentUser?.id;
 
   const toScreen = (position: { x: number; y: number }) => ({
     x: position.x * viewport.zoom + viewport.x,
@@ -359,7 +434,23 @@ export function CommentLayer({
             onClick={() =>
               openThread(thread.id === openThreadId ? null : thread.id)
             }
-            style={pinStyle(toScreen(thread.position))}
+            onDrag={
+              canMove(thread)
+                ? (delta) =>
+                    setDragging({
+                      threadId: thread.id,
+                      position: draggedTo(thread, delta),
+                    })
+                : undefined
+            }
+            onDragEnd={(delta) => {
+              setDragging(null);
+              if (delta.x === 0 && delta.y === 0) return;
+              moveThread(thread, draggedTo(thread, delta)).catch(() =>
+                toast.error("Couldn't move comment"),
+              );
+            }}
+            style={pinStyle(toScreen(positionOf(thread)))}
           />
         ))}
       {draft && (
@@ -392,7 +483,7 @@ export function CommentLayer({
           thread={openThreadData}
           currentUser={author}
           canResolve={canEdit || openThreadData.author.id === currentUser?.id}
-          style={cardStyle(toScreen(openThreadData.position))}
+          style={cardStyle(toScreen(positionOf(openThreadData)))}
           onClose={dismiss}
         />
       )}

@@ -8,6 +8,7 @@ import type {
 import {
   createCommentThread,
   listCommentThreads,
+  moveCommentThread,
   replyToCommentThread,
   resolveCommentThread,
 } from "@/services/comments";
@@ -39,6 +40,7 @@ type CommentState = {
   removeThread: (threadId: string) => void;
   /** Rolls back an optimistic resolve. */
   restoreThread: (thread: BoardCommentThread) => void;
+  setThreadPosition: (threadId: string, position: Position) => void;
   setPlacing: (placing: boolean) => void;
   startDraft: (position: Position) => void;
   openThread: (threadId: string | null) => void;
@@ -173,6 +175,13 @@ export const useCommentStore = create<CommentState>((set) => ({
       };
     }),
 
+  setThreadPosition: (threadId, position) =>
+    set((state) => ({
+      threads: state.threads.map((thread) =>
+        thread.id === threadId ? { ...thread, position } : thread,
+      ),
+    })),
+
   setPlacing: (placing) =>
     set(placing ? { placing } : { placing, draft: null }),
 
@@ -294,6 +303,25 @@ export async function resolveThread(thread: BoardCommentThread): Promise<void> {
     await resolveCommentThread({ threadId: thread.id });
   } catch (error) {
     useCommentStore.getState().restoreThread(thread);
+    throw error;
+  }
+}
+
+export async function moveThread(
+  thread: BoardCommentThreadMeta,
+  position: Position,
+): Promise<void> {
+  useCommentStore.getState().setThreadPosition(thread.id, position);
+  try {
+    await threadSaves.get(thread.id);
+  } catch {
+    // It was never saved and is already gone, so there's nothing to move.
+    return;
+  }
+  try {
+    await moveCommentThread({ threadId: thread.id, position });
+  } catch (error) {
+    useCommentStore.getState().setThreadPosition(thread.id, thread.position);
     throw error;
   }
 }
