@@ -76,6 +76,37 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Couldn't add node";
 }
 
+/** Resolves once `src` is fetched and decoded, so swapping to it won't flash. */
+async function preloadImage(src: string): Promise<void> {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+}
+
+/**
+ * Point a freshly promoted image node from its local blob URL to the stored
+ * copy once that's ready, then free the blob. If the node has since moved on
+ * (cropped, removed), only the blob is freed.
+ */
+async function handOffLocalImage(
+  nodeId: string,
+  localSrc: string,
+  remoteSrc: string,
+) {
+  try {
+    await preloadImage(remoteSrc);
+  } catch (error) {
+    // The local copy still renders fine; the stored one loads next visit.
+    console.error("image preload failed", error);
+    return;
+  }
+  const node = useBoardStore.getState().nodes.find((n) => n.id === nodeId);
+  if (node?.data.kind === "image" && node.data.src === localSrc) {
+    useBoardStore.getState().updateNodeData(nodeId, { src: remoteSrc });
+  }
+  URL.revokeObjectURL(localSrc);
+}
+
 function positionsMatch(a: XYPosition, b: XYPosition): boolean {
   return a.x === b.x && a.y === b.y;
 }
@@ -212,16 +243,29 @@ export function useBoardActions(boardId: string) {
           .getState()
           .pendingNodes.find((node) => node.id === pendingId);
         const finalPosition = latest?.position ?? beforeCreate.position;
+        const clientData = toClientNodeData(data, nodeId);
+        // Keep showing the pasted image's local copy so the node doesn't
+        // re-download what the browser already has; swap once it's cached.
+        const localSrc =
+          clientData.kind === "image" && latest?.data.preview.kind === "image"
+            ? latest.data.preview.src
+            : null;
         const promoted = useBoardStore
           .getState()
           .promotePendingNode(pendingId, {
             id: nodeId,
             type: draft.kind as NodeType,
             position: finalPosition,
-            data: toClientNodeData(data, nodeId),
+            data:
+              localSrc && clientData.kind === "image"
+                ? { ...clientData, src: localSrc }
+                : clientData,
             style: draftStyle(draft),
             zIndex,
           } as BoardNode);
+        if (promoted && localSrc && clientData.kind === "image") {
+          void handOffLocalImage(nodeId, localSrc, clientData.src);
+        }
 
         if (promoted && !positionsMatch(finalPosition, beforeCreate.position)) {
           updateNode({

@@ -251,7 +251,12 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   promotePendingNode: (id, node) => {
     const pending = get().pendingNodes.find((candidate) => candidate.id === id);
     if (!pending) return false;
-    revokePendingPreview(pending);
+    // A node that took over the preview's blob URL now owns revoking it.
+    const handedOff =
+      "src" in pending.data.preview &&
+      "src" in node.data &&
+      node.data.src === pending.data.preview.src;
+    if (!handedOff) revokePendingPreview(pending);
     const existingIndex = get().nodes.findIndex(
       (candidate) => candidate.id === node.id,
     );
@@ -310,12 +315,15 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     });
   },
   updateNodeData: (id, patch) => {
+    const nodes = get().nodes.map((n) =>
+      n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as BoardNode) : n,
+    );
     set({
-      nodes: get().nodes.map((n) =>
-        n.id === id
-          ? ({ ...n, data: { ...n.data, ...patch } } as BoardNode)
-          : n,
-      ),
+      nodes,
+      selectedNode:
+        get().selectedNode?.id === id
+          ? (nodes.find((n) => n.id === id) ?? null)
+          : get().selectedNode,
     });
   },
 }));

@@ -1,20 +1,27 @@
 "use client";
 
 import type { NodeProps } from "@xyflow/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NodeShell } from "@/components/nodes/node-shell";
 import type { ImageNode as ImageNodeType } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
+const isLocal = (src: string) => src.startsWith("blob:");
+
 export function ImageNode({ id, data, selected }: NodeProps<ImageNodeType>) {
-  const [loaded, setLoaded] = useState(false);
+  // A just-pasted image renders from its local copy, so there's nothing to
+  // wait on — skip the blur-in.
+  const [loaded, setLoaded] = useState(() => isLocal(data.src));
+  const prevSrc = useRef(data.src);
 
   // Re-blur whenever the node's image changes; the node is only ever
   // client-rendered, so there's no hydration race to miss `onLoad` for —
-  // it fires even for a cached image, just quickly.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally keyed on data.src alone, to reset on every src change
+  // it fires even for a cached image, just quickly. Swapping a local copy
+  // for its stored (preloaded) twin is the same image, so it stays sharp.
   useEffect(() => {
-    setLoaded(false);
+    const from = prevSrc.current;
+    prevSrc.current = data.src;
+    if (from !== data.src && !isLocal(from)) setLoaded(false);
   }, [data.src]);
 
   return (

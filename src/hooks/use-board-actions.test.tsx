@@ -118,12 +118,32 @@ describe("addDraft optimistic nodes", () => {
     act(() => options.onUploadProgress({ percentage: 37 }));
     expect(useBoardStore.getState().pendingNodes[0]?.data.progress).toBe(37);
 
+    const decoded = deferred<void>();
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        decode = () => decoded.promise;
+      },
+    );
+
     act(() => upload.resolve({ pathname: "user-a/board-a/photo.png" }));
     await waitFor(() => {
       expect(useBoardStore.getState().nodes[0]?.id).toBe("image-real");
     });
+    // The promoted node keeps the local copy until the stored one is ready.
+    expect(useBoardStore.getState().nodes[0]?.data).toMatchObject({
+      src: "blob:image-preview",
+    });
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    await act(async () => decoded.resolve());
+    expect(useBoardStore.getState().nodes[0]?.data).toMatchObject({
+      src: "/api/files/image-real",
+    });
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:image-preview");
 
+    vi.unstubAllGlobals();
     createObjectURL.mockRestore();
     revokeObjectURL.mockRestore();
   });
