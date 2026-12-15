@@ -1,0 +1,17 @@
+@media (prefers-reduced-motion: no-preference) {
+  .panel {
+    animation: expand 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+@keyframes expand {
+  from {
+    clip-path: inset(
+      0 0 calc(100% - var(--radix-popover-trigger-height))
+        calc(100% - var(--radix-popover-trigger-width)) round 6px
+    );
+  }
+  to {
+    clip-path: inset(0 round 12px);
+  }
+}

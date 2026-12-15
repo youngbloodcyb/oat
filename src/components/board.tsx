@@ -16,7 +16,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useState,
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AppTopbar } from "@/components/app-topbar";
@@ -53,7 +52,7 @@ import { cn } from "@/lib/utils";
 import type { SavedBoardChat } from "@/services/board-chats";
 import type { BoardDetail } from "@/services/boards";
 import type { ImagePalette } from "@/services/palettes";
-import type { NodeSearchResult } from "@/services/search";
+import type { SearchNode } from "@/services/search";
 import type { BoardShareMember } from "@/services/shares";
 
 const proOptions = { hideAttribution: true };
@@ -73,7 +72,6 @@ function BoardCanvas({
   const router = useRouter();
   const { resolvedTheme } = useTheme();
   const { screenToFlowPosition } = useReactFlow<CanvasNode>();
-  const [commandOpen, setCommandOpen] = useState(false);
   const ready = useBoardSync(boardId);
   const { addDraft, moveNode, removeNode, resizeNode } =
     useBoardActions(boardId);
@@ -142,7 +140,7 @@ function BoardCanvas({
   );
 
   const onSelectSearchResult = useCallback(
-    (result: NodeSearchResult) => {
+    (result: SearchNode) => {
       if (result.boardId === boardId) {
         focusNode(result.nodeId);
         return;
@@ -256,7 +254,12 @@ function BoardCanvas({
       <Topbar
         board={board}
         shares={shares}
-        onSearch={() => setCommandOpen(true)}
+        search={
+          <BoardCommandMenu
+            boardId={boardId}
+            onSelectNode={onSelectSearchResult}
+          />
+        }
         presence={
           board.isShared && (
             <RealtimePresence
@@ -278,12 +281,6 @@ function BoardCanvas({
       {canEdit && <NodeDock boardId={boardId} />}
       {canEdit && <TextEditorDrawer />}
       {canEdit && <ImageCropDialog boardId={boardId} />}
-      <BoardCommandMenu
-        boardId={boardId}
-        open={commandOpen}
-        onOpenChange={setCommandOpen}
-        onSelectNode={onSelectSearchResult}
-      />
     </SidebarInset>
   );
 }
@@ -297,13 +294,12 @@ function Topbar({
   board,
   shares = [],
   presence,
-  onSearch,
+  search,
 }: {
   board?: BoardDetail;
   shares?: BoardShareMember[];
   presence?: ReactNode;
-  /** Opens board search; the button stays disabled until the board is ready. */
-  onSearch?: () => void;
+  search?: ReactNode;
 }) {
   return (
     <AppTopbar
@@ -330,7 +326,7 @@ function Topbar({
             <div className="flex items-center gap-1.5">{presence}</div>
           )}
           <div className="flex items-center gap-1">
-            <SearchButton onClick={onSearch} />
+            {search ?? <SearchButton disabled />}
             {/* Held for while loading: only owners get it, but most boards
                 opened are your own, so this keeps Search from jumping. */}
             {!board ? (
