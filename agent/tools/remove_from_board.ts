@@ -1,23 +1,11 @@
 import { defineTool } from "eve/tools";
-import { type RemovedNode, removeFromBoardSchema } from "@/lib/board-changes";
-import { nodeSearchText, nodeSearchTitle } from "@/lib/node-search";
-import { requireBoardAccess, requireNodeAccess } from "@/services/board-access";
-import { deleteNode } from "@/services/node-writes";
+import { removeFromBoardSchema } from "@/lib/board-changes";
+import { requireBoardAccess } from "@/services/board-access";
+import {
+  editableNodeOnBoard,
+  removeFromBoard,
+} from "@/services/board-item-writes";
 import { requireCallerId } from "../lib/caller";
-
-/** The node, if the user can edit it and it sits on this board. */
-async function editableNodeOnBoard(
-  nodeId: string,
-  boardId: string,
-  userId: string,
-) {
-  try {
-    const { node } = await requireNodeAccess(nodeId, userId, "edit");
-    return node.boardId === boardId ? node : null;
-  } catch {
-    return null;
-  }
-}
 
 export default defineTool({
   description:
@@ -51,25 +39,6 @@ export default defineTool({
       `Deleting ${nodeIds.length} item${nodeIds.length === 1 ? "" : "s"} from the board`,
   },
   async execute({ boardId, nodeIds }, ctx) {
-    const userId = requireCallerId(ctx);
-    await requireBoardAccess(boardId, userId, "edit");
-
-    const removed: RemovedNode[] = [];
-    // Items someone else deleted while the card waited are skipped, not errors.
-    const missing: string[] = [];
-    for (const nodeId of new Set(nodeIds)) {
-      const node = await editableNodeOnBoard(nodeId, boardId, userId);
-      if (!node) {
-        missing.push(nodeId);
-        continue;
-      }
-      await deleteNode({ userId, nodeId });
-      removed.push({
-        id: node.id,
-        type: node.type,
-        title: nodeSearchTitle(node.data, nodeSearchText(node.data)),
-      });
-    }
-    return { removed, missing };
+    return removeFromBoard(requireCallerId(ctx), boardId, nodeIds);
   },
 });
