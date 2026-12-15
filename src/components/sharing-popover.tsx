@@ -5,15 +5,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import type { BoardShareRole } from "@/db/schema";
 import { cn } from "@/lib/utils";
 import {
@@ -32,7 +32,7 @@ function messageFrom(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong";
 }
 
-export function SharingDialog({
+export function SharingPopover({
   boardId,
   boardName,
   members: initialMembers,
@@ -106,8 +106,8 @@ export function SharingDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
         <Button
           variant="outline"
           size="icon-sm"
@@ -116,14 +116,14 @@ export function SharingDialog({
         >
           <ShareNetworkIcon />
         </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Share {boardName}</DialogTitle>
-          <DialogDescription>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)]">
+        <PopoverHeader>
+          <PopoverTitle>Share {boardName}</PopoverTitle>
+          <PopoverDescription>
             People must already have an Oat account before you can add them.
-          </DialogDescription>
-        </DialogHeader>
+          </PopoverDescription>
+        </PopoverHeader>
 
         <form onSubmit={addMember} className="flex items-center gap-2">
           <Input
@@ -203,7 +203,7 @@ export function SharingDialog({
           <CopyIcon />
           Copy board link
         </Button>
-      </DialogContent>
-    </Dialog>
+      </PopoverContent>
+    </Popover>
   );
 }

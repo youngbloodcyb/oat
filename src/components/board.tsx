@@ -36,7 +36,7 @@ import {
   RealtimePresence,
 } from "@/components/realtime-collaboration";
 import { SearchButton } from "@/components/search-button";
-import { SharingDialog } from "@/components/sharing-dialog";
+import { SharingPopover } from "@/components/sharing-popover";
 import { TextEditorDrawer } from "@/components/text-editor-drawer";
 import { Button } from "@/components/ui/button";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -337,7 +337,7 @@ function Topbar({
               <Skeleton className="size-6" />
             ) : (
               board.accessRole === "owner" && (
-                <SharingDialog
+                <SharingPopover
                   boardId={board.id}
                   boardName={board.name}
                   members={shares}
