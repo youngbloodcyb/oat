@@ -95,9 +95,27 @@ it("initializes and advertises the tools and schemas on a fresh POST", async () 
   expect(result.tools).toContainEqual(
     expect.objectContaining({
       name: "add_to_board",
-      inputSchema: expect.objectContaining({ required: ["boardId", "items"] }),
+      inputSchema: expect.objectContaining({
+        required: ["boardId", "items"],
+        properties: expect.objectContaining({
+          boardId: expect.objectContaining({ type: "string", minLength: 1 }),
+          items: expect.objectContaining({
+            type: "array",
+            minItems: 1,
+            maxItems: 12,
+          }),
+        }),
+      }),
     }),
   );
+});
+
+it("returns a protocol error for unknown tools", async () => {
+  const response = await rpc("tools/call", { name: "missing_tool" });
+  expect(await response.json()).toMatchObject({
+    id: 1,
+    error: { code: -32602 },
+  });
 });
 
 it("uses the session identity and places new items beyond existing nodes", async () => {
