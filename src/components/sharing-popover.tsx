@@ -28,6 +28,23 @@ const roleLabels: Record<BoardShareRole, string> = {
   viewer: "Can view",
 };
 
+/** Display form of the shortcut that toggles the popover (S for Share). */
+export const SHARE_SHORTCUT_LABEL = "⌥⌘S";
+
+/**
+ * ⌥⌘S on macOS, Ctrl+Alt+S elsewhere. Matched on `code` because Option turns
+ * `key` into "ß" on Mac layouts. ⌘⇧S is avoided: it's Tiptap's strikethrough
+ * and the Firefox/Edge screenshot shortcut.
+ */
+export function isShareShortcut(event: KeyboardEvent) {
+  return (
+    event.code === "KeyS" &&
+    event.altKey &&
+    (event.metaKey || event.ctrlKey) &&
+    !event.shiftKey
+  );
+}
+
 function messageFrom(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong";
 }
@@ -53,6 +70,16 @@ export function SharingPopover({
 
   // Local edits apply instantly; the server's list replaces them on refresh.
   useEffect(() => setMembers(initialMembers), [initialMembers]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isShareShortcut(event)) return;
+      event.preventDefault();
+      setOpen((current) => !current);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const addMember = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -112,6 +139,8 @@ export function SharingPopover({
           variant="outline"
           size="icon-sm"
           aria-label="Share"
+          aria-keyshortcuts="Meta+Alt+S Control+Alt+S"
+          title={`Share (${SHARE_SHORTCUT_LABEL})`}
           className={cn(className)}
         >
           <ShareNetworkIcon />
