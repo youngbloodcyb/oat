@@ -32,8 +32,7 @@ export async function scheduleNodeEmbedding(nodeId: string): Promise<void> {
   }
 }
 
-/** Creates a node on a board the user can edit and announces it to viewers. */
-export async function insertNode(input: {
+type NewNode = {
   userId: string;
   boardId: string;
   type: NodeType;
@@ -42,7 +41,50 @@ export async function insertNode(input: {
   style?: { width: number; height: number };
   zIndex?: number;
   realtimeSourceId?: string;
-}): Promise<ClientNode> {
+};
+
+/** Prepare storage and realtime payloads together. Announce only after commit. */
+export function prepareNode(input: NewNode, ownerId: string) {
+  const id = crypto.randomUUID();
+  const searchText = nodeSearchText(input.data);
+  const embeddingSource = nodeEmbeddingSourceKey(input.data, searchText);
+  const row = {
+    id,
+    boardId: input.boardId,
+    userId: ownerId,
+    type: input.type,
+    positionX: input.position.x,
+    positionY: input.position.y,
+    width: input.style?.width,
+    height: input.style?.height,
+    data: input.data,
+    zIndex: input.zIndex,
+    searchText,
+    embeddingSource,
+  };
+  const node: ClientNode = {
+    id,
+    type: input.type,
+    position: input.position,
+    style: input.style,
+    zIndex: input.zIndex,
+    data: toClientNodeData(input.data, id),
+  };
+  async function announce() {
+    await publishDurableBoardEvent({
+      type: "node.created",
+      boardId: input.boardId,
+      sourceId: input.realtimeSourceId,
+      actorUserId: input.userId,
+      node,
+    });
+    if (embeddingSource) await scheduleNodeEmbedding(id);
+  }
+  return { row, node, announce };
+}
+
+/** Creates a node on a board the user can edit and announces it to viewers. */
+export async function insertNode(input: NewNode): Promise<ClientNode> {
   const { board } = await requireBoardAccess(
     input.boardId,
     input.userId,
@@ -58,40 +100,10 @@ export async function insertNode(input: {
     if (!exists) throw new Error("Upload not found");
   }
 
-  const id = crypto.randomUUID();
-  const searchText = nodeSearchText(input.data);
-  const embeddingSource = nodeEmbeddingSourceKey(input.data, searchText);
-  await db.insert(nodes).values({
-    id,
-    boardId: input.boardId,
-    userId: board.userId,
-    type: input.type,
-    positionX: input.position.x,
-    positionY: input.position.y,
-    width: input.style?.width,
-    height: input.style?.height,
-    data: input.data,
-    zIndex: input.zIndex,
-    searchText,
-    embeddingSource,
-  });
-  const node: ClientNode = {
-    id,
-    type: input.type,
-    position: input.position,
-    style: input.style,
-    zIndex: input.zIndex,
-    data: toClientNodeData(input.data, id),
-  };
-  await publishDurableBoardEvent({
-    type: "node.created",
-    boardId: input.boardId,
-    sourceId: input.realtimeSourceId,
-    actorUserId: input.userId,
-    node,
-  });
-  if (embeddingSource) await scheduleNodeEmbedding(id);
-  return node;
+  const prepared = prepareNode(input, board.userId);
+  await db.insert(nodes).values(prepared.row);
+  await prepared.announce();
+  return prepared.node;
 }
 
 /** Deletes a node the user can edit, with its uploaded file, if any. */

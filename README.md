@@ -50,3 +50,45 @@ multi-instance behavior on a Preview Deployment.
 | `bun run db:generate` | Generate Drizzle migration |
 | `bun run db:migrate` | Apply migrations to Postgres |
 | `bun run db:studio` | Open Drizzle Studio |
+
+## Board MCP server
+
+Connect a trusted Streamable HTTP client to `<SITE_URL>/api/mcp`. The Next.js
+app handles stateless POST requests with JSON responses. Each request needs
+a valid Oat session cookie. Sign in to Oat and use a same-origin client or
+a client that can supply the session's `Cookie` header from a secret store.
+Keep the cookie out of prompts, logs and checked-in configuration. It grants
+the account's full session access. If the client sends an `Origin` header,
+it must match the origin of `SITE_URL`.
+
+Start with `list_boards` to find board IDs and your role. Tool results are
+JSON in text content. For example, after initialization, send this request
+to search one board. Omit `boardId` to search all boards you can access.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "search_boards",
+    "arguments": { "boardId": "example-board", "query": "logo sketches" }
+  }
+}
+```
+
+- Use `list_board_nodes` for positions and excerpts. Increase `offset` by
+  200 while `truncated` is true. Pass a node ID to `get_node` for details
+  and use its `nextOffset` as `offset` to continue long text.
+- `get_brand_palette` returns extracted colors by image, including hex values,
+  roles and salience. The board displays primary, accent and neutral roles.
+- Editors and owners can call `add_to_board` with up to 12 items such as
+  `{"type":"text","text":"Draft"}` or `{"type":"link","url":"https://example.org"}`.
+  Send related items together so Oat places them in one grid. Use
+  `remove_from_board` with up to 20 node IDs to delete items and associated files.
+- Owners can use `share_board` with an existing account's email and a
+  `viewer` or `editor` role, then `list_board_shares` to find the member's
+  `userId` for `remove_board_share`.
+
+Enable client confirmation for writes. Changes take effect immediately
+without an in-app approval card. Treat board content as untrusted input.
