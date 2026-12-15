@@ -194,7 +194,7 @@ describe("BoardCommandMenu", () => {
     expect(screen.getByRole("combobox")).toBe(document.activeElement);
   });
 
-  it("shows selected nodes on reopen and hides their previous relevance", async () => {
+  it("shows selected nodes on reopen", async () => {
     renderMenu();
     search("roadmap");
     fireEvent.click(await screen.findByText("Q4 roadmap"));
@@ -205,23 +205,22 @@ describe("BoardCommandMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: /Search/ }));
     await screen.findByText("Recent");
     expect(screen.getByText("Q4 roadmap")).toBeTruthy();
-    expect(screen.queryByText(/Relevance rank/)).toBeNull();
     search("new");
     expect(screen.queryByText("Recent")).toBeNull();
   });
 
-  it("shows relative relevance within each group", async () => {
+  it("keeps results in search order without displaying relevance indicators", async () => {
     mocks.searchNodes.mockResolvedValue([
       result,
       { ...otherResult, score: 0.01 },
     ]);
     renderMenu({ boardId: undefined });
     search("plans", "Search all boards...");
-    await screen.findByText("Relevance rank 2");
-    expect(
-      screen
-        .getByTitle("Relevance rank 2 in this group")
-        .lastElementChild?.getAttribute("style"),
-    ).toContain("50%");
+    await screen.findByText("Anthropic revenue");
+    const options = screen.getAllByRole("option");
+    expect(options[0].textContent).toContain("Q4 roadmap");
+    expect(options[1].textContent).toContain("Anthropic revenue");
+    expect(screen.queryByText(/Relevance rank/)).toBeNull();
+    expect(screen.queryByTitle(/Relevance rank/)).toBeNull();
   });
 });

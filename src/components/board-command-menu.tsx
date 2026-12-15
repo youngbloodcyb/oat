@@ -301,11 +301,7 @@ export function BoardCommandMenu({
                       results.currentBoard.map((result, index) => (
                         <NodeResultItem
                           key={result.nodeId}
-                          relevance={{
-                            index,
-                            score: result.score,
-                            best: results.currentBoard[0].score,
-                          }}
+                          animationIndex={index}
                           result={result}
                           onSelect={selectNode}
                         />
@@ -323,11 +319,7 @@ export function BoardCommandMenu({
                       {results.otherBoards.map((result, index) => (
                         <NodeResultItem
                           key={result.nodeId}
-                          relevance={{
-                            index,
-                            score: result.score,
-                            best: results.otherBoards[0].score,
-                          }}
+                          animationIndex={index}
                           result={result}
                           onSelect={selectNode}
                           inOtherBoard
@@ -348,12 +340,12 @@ export function BoardCommandMenu({
 function NodeResultItem({
   result,
   onSelect,
-  relevance,
+  animationIndex = 0,
   inOtherBoard = false,
 }: {
   result: SearchNode;
   onSelect: (result: SearchNode) => void;
-  relevance?: { index: number; score: number; best: number };
+  animationIndex?: number;
   inOtherBoard?: boolean;
 }) {
   const NodeIcon = nodeIcons[result.type];
@@ -362,7 +354,7 @@ function NodeResultItem({
       value={`node:${result.nodeId}`}
       onSelect={() => onSelect(result)}
       className="items-center py-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 motion-safe:fill-mode-both motion-safe:duration-200 [&>svg:last-child]:hidden"
-      style={{ animationDelay: `${Math.min(relevance?.index ?? 0, 5) * 25}ms` }}
+      style={{ animationDelay: `${Math.min(animationIndex, 5) * 25}ms` }}
     >
       <NodeIcon className="mt-0.5" />
       <span className="min-w-0 flex-1">
@@ -373,20 +365,6 @@ function NodeResultItem({
           </span>
         )}
       </span>
-      {relevance && (
-        <span
-          title={`Relevance rank ${relevance.index + 1} in this group`}
-          className="h-1 w-8 shrink-0 overflow-hidden rounded-full bg-foreground/10"
-        >
-          <span className="sr-only">Relevance rank {relevance.index + 1}</span>
-          <span
-            className="block h-full rounded-full bg-foreground/65"
-            style={{
-              width: `${relevance.best > 0 ? (100 * relevance.score) / relevance.best : 0}%`,
-            }}
-          />
-        </span>
-      )}
       {inOtherBoard && (
         <span
           className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-sm border bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground"
