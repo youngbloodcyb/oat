@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => ({
   requireBoardAccess: vi.fn(),
   requireNodeAccess: vi.fn(),
   select: vi.fn(),
-  insertNode: vi.fn(),
+  transaction: vi.fn(),
+  publishDurableBoardEvent: vi.fn(),
   deleteNode: vi.fn(),
   searchNodes: vi.fn(),
   listBoardPalettes: vi.fn(),
@@ -18,8 +19,17 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth-server", () => mocks);
 vi.mock("@/services/board-access", () => mocks);
-vi.mock("@/db", () => ({ db: { select: mocks.select } }));
-vi.mock("@/services/node-writes", () => mocks);
+vi.mock("@/db", () => ({
+  db: {
+    select: mocks.select,
+    transaction: mocks.transaction,
+    delete: mocks.deleteNode,
+  },
+}));
+vi.mock("@/lib/realtime-redis", () => mocks);
+vi.mock("@workflows/embed", () => ({ workflowEmbedNode: vi.fn() }));
+vi.mock("workflow/api", () => ({ start: vi.fn() }));
+vi.mock("@/lib/blob", () => ({ nodeObjectKey: vi.fn() }));
 vi.mock("@/services/search", () => mocks);
 vi.mock("@/services/palettes", () => mocks);
 vi.mock("@/services/boards", () => mocks);
@@ -91,28 +101,75 @@ it("initializes and advertises the tools and schemas on a fresh POST", async () 
 });
 
 it("uses the session identity and places new items beyond existing nodes", async () => {
-  mocks.select.mockReturnValue({
-    from: () => ({
-      where: () => [{ type: "image", x: 40, y: 10, width: 500, height: 400 }],
+  mocks.requireBoardAccess.mockResolvedValue({ board: { userId: "owner" } });
+  const existing = [{ type: "image", x: 40, y: 10, width: 500, height: 400 }];
+  type Row = {
+    type: string;
+    positionX: number;
+    positionY: number;
+    width: number;
+    height: number;
+    userId: string;
+  };
+  const inserted: Row[] = [];
+  // Model a board row lock held until transaction completion.
+  let available = Promise.resolve();
+  mocks.transaction.mockImplementation(async (run) => {
+    let release = () => {};
+    const lock = async (mode: string) => {
+      expect(mode).toBe("update");
+      const prior = available;
+      available = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prior;
+    };
+    try {
+      return await run({
+        select: (fields: Record<string, unknown>) => ({
+          from: () => ({
+            where: () => ("id" in fields ? { for: lock } : [...existing]),
+          }),
+        }),
+        insert: () => ({
+          values: (rows: Row[]) => {
+            inserted.push(...rows);
+            for (const row of rows)
+              existing.push({ ...row, x: row.positionX, y: row.positionY });
+          },
+        }),
+      });
+    } finally {
+      release();
+    }
+  });
+  const [result, concurrent] = await Promise.all([
+    call("add_to_board", {
+      boardId: "b",
+      userId: "other",
+      items: [
+        { type: "text", text: "one" },
+        { type: "link", url: "https://example.org" },
+      ],
     }),
-  });
-  mocks.insertNode.mockImplementation(async (input) => input);
-  const result = await call("add_to_board", {
-    boardId: "b",
-    userId: "other",
-    items: [
-      { type: "text", text: "one" },
-      { type: "link", url: "https://example.org" },
-    ],
-  });
+    call("add_to_board", {
+      boardId: "b",
+      items: [{ type: "text", text: "parallel" }],
+    }),
+  ]);
   expect(result.isError).toBeFalsy();
+  expect(concurrent.isError).toBeFalsy();
   expect(mocks.requireBoardAccess).toHaveBeenCalledWith("b", "caller", "edit");
-  const [first, second] = mocks.insertNode.mock.calls.map(([item]) => item);
-  expect(first.userId).toBe("caller");
-  expect(first.position.x).toBeGreaterThan(540);
-  expect(second.position.x).toBeGreaterThan(
-    first.position.x + first.style.width,
+  expect(inserted).toHaveLength(3);
+  expect(mocks.publishDurableBoardEvent).toHaveBeenCalledWith(
+    expect.objectContaining({ actorUserId: "caller" }),
   );
+  let right = 540;
+  for (const row of inserted) {
+    expect(row.userId).toBe("owner");
+    expect(row.positionX).toBeGreaterThan(right);
+    right = row.positionX + row.width;
+  }
 });
 
 it("rejects invalid additions and unauthorized edits", async () => {
@@ -129,7 +186,7 @@ it("rejects invalid additions and unauthorized edits", async () => {
     (await call("remove_from_board", { boardId: "b", nodeIds: ["n"] })).isError,
   ).toBe(true);
   expect(mocks.deleteNode).not.toHaveBeenCalled();
-  expect(mocks.insertNode).not.toHaveBeenCalled();
+  expect(mocks.transaction).not.toHaveBeenCalled();
 });
 
 it("dispatches scoped and unscoped searches and checks access before scoped search", async () => {

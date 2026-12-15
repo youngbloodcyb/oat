@@ -6,12 +6,26 @@ const mocks = vi.hoisted(() => ({
   requireNodeAccess: vi.fn(),
   runSearch: vi.fn(),
   embedSearchQuery: vi.fn(),
-  insertNode: vi.fn(),
+  prepareNode: vi.fn(),
   deleteNode: vi.fn(),
   queryCommentThreads: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({ db: { select: mocks.select } }));
+vi.mock("@/db", () => ({
+  db: {
+    select: mocks.select,
+    transaction: (run: (tx: unknown) => unknown) =>
+      run({
+        select: vi
+          .fn()
+          .mockReturnValueOnce({
+            from: () => ({ where: () => ({ for: vi.fn() }) }),
+          })
+          .mockImplementation(mocks.select),
+        insert: () => ({ values: vi.fn() }),
+      }),
+  },
+}));
 vi.mock("@/services/board-access", () => ({
   requireBoardAccess: mocks.requireBoardAccess,
   requireNodeAccess: mocks.requireNodeAccess,
@@ -24,7 +38,7 @@ vi.mock("@/lib/embedding", () => ({
   embedSearchQuery: mocks.embedSearchQuery,
 }));
 vi.mock("@/services/node-writes", () => ({
-  insertNode: mocks.insertNode,
+  prepareNode: mocks.prepareNode,
   deleteNode: mocks.deleteNode,
 }));
 
@@ -324,9 +338,13 @@ describe("add_to_board", () => {
         { type: "text", x: 0, y: 50, width: 200, height: 100, zIndex: 3 },
       ]),
     );
-    mocks.insertNode.mockImplementation(async (input) => ({
-      id: `node-${input.type}`,
-      ...input,
+    mocks.prepareNode.mockImplementation((input) => ({
+      row: input,
+      announce: vi.fn(),
+      node: {
+        id: `node-${input.type}`,
+        ...input,
+      },
     }));
 
     await run(
@@ -342,7 +360,7 @@ describe("add_to_board", () => {
       userCtx,
     );
 
-    const calls = mocks.insertNode.mock.calls.map(([input]) => input);
+    const calls = mocks.prepareNode.mock.calls.map(([input]) => input);
     expect(calls.map((c) => c.type)).toEqual(["link", "pdf", "text"]);
     expect(calls[0]).toMatchObject({
       userId: "user-a",
