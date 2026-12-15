@@ -22,16 +22,19 @@ export type NodeSearchResult = {
   };
 };
 
-type SearchRow = {
+type NodeRow = {
   nodeId: string;
   boardId: string;
   boardName: string;
   type: NodeType;
   data: NodeData;
   excerpt: string;
-  rerankText: string;
   positionX: number;
   positionY: number;
+};
+
+type SearchRow = NodeRow & {
+  rerankText: string;
   score: number | string;
   keywordMatch: boolean;
   semanticMatch: boolean;
@@ -54,6 +57,56 @@ function boardFilter(column: SQL, scope: BoardScope | undefined): SQL {
     : sql`AND ${column} <> ${scope.boardId}`;
 }
 
+function accessibleBoards(userId: string) {
+  return sql`WITH accessible_boards AS (
+      SELECT b.id
+      FROM boards b
+      WHERE b.user_id = ${userId}
+        OR EXISTS (
+          SELECT 1
+          FROM board_shares bs
+          WHERE bs.board_id = b.id
+            AND bs.user_id = ${userId}
+        )
+    )`;
+}
+
+export type SearchNode = Omit<NodeSearchResult, "score" | "matchedBy">;
+
+export async function loadRecentNodes(
+  userId: string,
+  ids: string[],
+): Promise<SearchNode[]> {
+  const result = await db.execute<NodeRow>(sql`
+    ${accessibleBoards(userId)}
+    SELECT n.id AS "nodeId", n.board_id AS "boardId", b.name AS "boardName",
+      n.type, n.data, left(n.search_text, 280) AS excerpt,
+      n.position_x AS "positionX", n.position_y AS "positionY"
+    FROM nodes n
+    INNER JOIN boards b ON b.id = n.board_id
+    INNER JOIN accessible_boards accessible ON accessible.id = n.board_id
+    WHERE n.id IN (${sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`, `,
+    )})
+  `);
+  return result.rows
+    .sort((a, b) => ids.indexOf(a.nodeId) - ids.indexOf(b.nodeId))
+    .map(toSearchNode);
+}
+
+function toSearchNode(row: NodeRow): SearchNode {
+  return {
+    nodeId: row.nodeId,
+    boardId: row.boardId,
+    boardName: row.boardName,
+    type: row.type,
+    title: nodeSearchTitle(row.data, row.excerpt),
+    excerpt: row.excerpt,
+    position: { x: row.positionX, y: row.positionY },
+  };
+}
+
 export async function runSearch({
   userId,
   query,
@@ -74,17 +127,7 @@ export async function runSearch({
   const finalBoardFilter = boardFilter(sql`n.board_id`, scope);
 
   const result = await db.execute<SearchRow>(sql`
-    WITH accessible_boards AS (
-      SELECT b.id
-      FROM boards b
-      WHERE b.user_id = ${userId}
-        OR EXISTS (
-          SELECT 1
-          FROM board_shares bs
-          WHERE bs.board_id = b.id
-            AND bs.user_id = ${userId}
-        )
-    ),
+    ${accessibleBoards(userId)},
     semantic_candidates AS (
       SELECT
         e.node_id,
@@ -180,13 +223,7 @@ export async function runSearch({
     : rows.slice(0, limit).map((row) => ({ row, score: Number(row.score) }));
 
   return ranked.map(({ row, score }) => ({
-    nodeId: row.nodeId,
-    boardId: row.boardId,
-    boardName: row.boardName,
-    type: row.type,
-    title: nodeSearchTitle(row.data, row.excerpt),
-    excerpt: row.excerpt,
-    position: { x: row.positionX, y: row.positionY },
+    ...toSearchNode(row),
     score,
     matchedBy: {
       keyword: row.keywordMatch,

@@ -16,11 +16,17 @@ import {
 } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  recentSearchNodes: vi.fn(),
   searchNodes: vi.fn(),
   searchNodesByBoard: vi.fn(),
 }));
 
+vi.mock("@/lib/auth-client", () => ({
+  authClient: { useSession: () => ({ data: { user: { id: "test-user" } } }) },
+}));
+
 vi.mock("@/services/search", () => ({
+  recentSearchNodes: mocks.recentSearchNodes,
   searchNodes: mocks.searchNodes,
   searchNodesByBoard: mocks.searchNodesByBoard,
 }));
@@ -65,6 +71,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  mocks.recentSearchNodes.mockResolvedValue([]);
   mocks.searchNodesByBoard.mockResolvedValue({
     currentBoard: [result],
     otherBoards: [],
@@ -76,15 +84,14 @@ afterEach(cleanup);
 function renderMenu(
   overrides: Partial<Parameters<typeof BoardCommandMenu>[0]> = {},
 ) {
-  return render(
+  render(
     <BoardCommandMenu
       boardId="board-a"
-      open
-      onOpenChange={vi.fn()}
       onSelectNode={vi.fn()}
       {...overrides}
     />,
   );
+  fireEvent.click(screen.getByRole("button", { name: /Search/ }));
 }
 
 function search(
@@ -98,9 +105,8 @@ function search(
 
 describe("BoardCommandMenu", () => {
   it("keeps semantic results visible and selects them from the keyboard", async () => {
-    const onOpenChange = vi.fn();
     const onSelectNode = vi.fn();
-    renderMenu({ onOpenChange, onSelectNode });
+    renderMenu({ onSelectNode });
 
     const input = search("strategy");
 
@@ -116,7 +122,7 @@ describe("BoardCommandMenu", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole("combobox")).toBeNull();
     expect(onSelectNode).toHaveBeenCalledWith(result);
   });
 
@@ -181,11 +187,40 @@ describe("BoardCommandMenu", () => {
   });
 
   it("opens from the standard command-menu shortcut", () => {
-    const onOpenChange = vi.fn();
-    renderMenu({ open: false, onOpenChange });
+    render(<BoardCommandMenu onSelectNode={vi.fn()} />);
 
     fireEvent.keyDown(document, { key: "k", metaKey: true });
 
-    expect(onOpenChange).toHaveBeenCalledWith(true);
+    expect(screen.getByRole("combobox")).toBe(document.activeElement);
+  });
+
+  it("shows selected nodes on reopen", async () => {
+    renderMenu();
+    search("roadmap");
+    fireEvent.click(await screen.findByText("Q4 roadmap"));
+    expect(localStorage.getItem("oat:recent-search:test-user")).toBe(
+      '["node-1"]',
+    );
+    mocks.recentSearchNodes.mockResolvedValue([result]);
+    fireEvent.click(screen.getByRole("button", { name: /Search/ }));
+    await screen.findByText("Recent");
+    expect(screen.getByText("Q4 roadmap")).toBeTruthy();
+    search("new");
+    expect(screen.queryByText("Recent")).toBeNull();
+  });
+
+  it("keeps results in search order without displaying relevance indicators", async () => {
+    mocks.searchNodes.mockResolvedValue([
+      result,
+      { ...otherResult, score: 0.01 },
+    ]);
+    renderMenu({ boardId: undefined });
+    search("plans", "Search all boards...");
+    await screen.findByText("Anthropic revenue");
+    const options = screen.getAllByRole("option");
+    expect(options[0].textContent).toContain("Q4 roadmap");
+    expect(options[1].textContent).toContain("Anthropic revenue");
+    expect(screen.queryByText(/Relevance rank/)).toBeNull();
+    expect(screen.queryByTitle(/Relevance rank/)).toBeNull();
   });
 });

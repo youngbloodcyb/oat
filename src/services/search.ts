@@ -3,7 +3,12 @@
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-server";
 import { embedSearchQuery } from "@/lib/embedding";
-import { type NodeSearchResult, runSearch } from "@/lib/search-query";
+import {
+  loadRecentNodes,
+  type NodeSearchResult,
+  runSearch,
+  type SearchNode,
+} from "@/lib/search-query";
 
 const searchInputSchema = z.object({
   query: z.string().trim().max(500),
@@ -13,7 +18,15 @@ const searchInputSchema = z.object({
 
 export type SearchNodesInput = z.input<typeof searchInputSchema>;
 
-export type { NodeSearchResult };
+export type { NodeSearchResult, SearchNode };
+
+export async function recentSearchNodes(
+  nodeIds: string[],
+): Promise<SearchNode[]> {
+  const user = await requireUser();
+  const ids = z.array(z.string().min(1).max(100)).max(6).parse(nodeIds);
+  return ids.length ? loadRecentNodes(user.id, ids) : [];
+}
 
 export type BoardSearchResults = {
   currentBoard: NodeSearchResult[];

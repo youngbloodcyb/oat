@@ -26,7 +26,7 @@ vi.mock("@/db", () => ({
 }));
 
 import { PgDialect } from "drizzle-orm/pg-core";
-import { searchNodes, searchNodesByBoard } from "./search";
+import { recentSearchNodes, searchNodes, searchNodesByBoard } from "./search";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -238,5 +238,30 @@ describe("searchNodesByBoard", () => {
       searchNodesByBoard({ query: "  ", boardId: "board-a" }),
     ).resolves.toEqual({ currentBoard: [], otherBoards: [] });
     expect(mocks.embedSearchQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe("recentSearchNodes", () => {
+  it("checks board access and restores selection order without running a search", async () => {
+    mocks.execute.mockResolvedValue({
+      rows: [textRow("first", 0), textRow("last", 0)],
+    });
+    const recent = await recentSearchNodes(["last", "gone", "first"]);
+    expect(recent.map((node) => node.title)).toEqual([
+      "last body",
+      "first body",
+    ]);
+    expect(recent[0]).not.toHaveProperty("data");
+    const compiled = new PgDialect().sqlToQuery(mocks.execute.mock.calls[0][0]);
+    expect(compiled.sql).toContain("FROM board_shares");
+    expect(compiled.sql).toContain("accessible.id = n.board_id");
+    expect(compiled.params).toContain("user-a");
+    expect(compiled.params).toContain("last");
+    expect(mocks.embedSearchQuery).not.toHaveBeenCalled();
+  });
+
+  it("bounds the history lookup", async () => {
+    await expect(recentSearchNodes(Array(7).fill("node"))).rejects.toThrow();
+    expect(mocks.execute).not.toHaveBeenCalled();
   });
 });
