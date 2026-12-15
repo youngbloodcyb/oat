@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   requireUser: vi.fn(),
   embedSearchQuery: vi.fn(),
+  rerankDocuments: vi.fn(),
 }));
 
 vi.mock("@/lib/auth-server", () => ({
@@ -12,6 +13,10 @@ vi.mock("@/lib/auth-server", () => ({
 
 vi.mock("@/lib/embedding", () => ({
   embedSearchQuery: mocks.embedSearchQuery,
+}));
+
+vi.mock("@/lib/rerank", () => ({
+  rerankDocuments: mocks.rerankDocuments,
 }));
 
 vi.mock("@/db", () => ({
@@ -28,6 +33,22 @@ beforeEach(() => {
   mocks.requireUser.mockResolvedValue({ id: "user-a" });
   mocks.embedSearchQuery.mockResolvedValue([0.1, 0.2, 0.3]);
   mocks.execute.mockResolvedValue({ rows: [] });
+  mocks.rerankDocuments.mockResolvedValue(null);
+});
+
+const textRow = (nodeId: string, score: number) => ({
+  nodeId,
+  boardId: "board-1",
+  boardName: "Research",
+  type: "text",
+  data: { kind: "text", text: `${nodeId} body` },
+  excerpt: `${nodeId} body`,
+  rerankText: `${nodeId} body, longer`,
+  positionX: 0,
+  positionY: 0,
+  score,
+  keywordMatch: true,
+  semanticMatch: true,
 });
 
 describe("searchNodes", () => {
@@ -118,6 +139,54 @@ describe("searchNodes", () => {
       "Invalid search query",
     );
     expect(mocks.embedSearchQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe("reranking", () => {
+  it("fetches a larger candidate pool than the result limit", async () => {
+    await searchNodes({ query: "roadmap", limit: 5 });
+
+    const compiled = new PgDialect().sqlToQuery(mocks.execute.mock.calls[0][0]);
+    expect(compiled.params).toContain(30);
+  });
+
+  it("orders results by the reranker and uses its scores", async () => {
+    mocks.execute.mockResolvedValue({
+      rows: [textRow("a", 0.03), textRow("b", 0.02), textRow("c", 0.01)],
+    });
+    mocks.rerankDocuments.mockResolvedValue([
+      { index: 2, score: 0.9 },
+      { index: 0, score: 0.5 },
+    ]);
+
+    const results = await searchNodes({ query: "roadmap", limit: 2 });
+
+    expect(results.map((r) => [r.nodeId, r.score])).toEqual([
+      ["c", 0.9],
+      ["a", 0.5],
+    ]);
+    expect(mocks.rerankDocuments).toHaveBeenCalledWith({
+      query: "roadmap",
+      documents: [
+        "a body\n\na body, longer",
+        "b body\n\nb body, longer",
+        "c body\n\nc body, longer",
+      ],
+      topN: 2,
+    });
+  });
+
+  it("keeps the hybrid order, trimmed to the limit, when reranking is unavailable", async () => {
+    mocks.execute.mockResolvedValue({
+      rows: [textRow("a", 0.03), textRow("b", 0.02), textRow("c", 0.01)],
+    });
+
+    const results = await searchNodes({ query: "roadmap", limit: 2 });
+
+    expect(results.map((r) => [r.nodeId, r.score])).toEqual([
+      ["a", 0.03],
+      ["b", 0.02],
+    ]);
   });
 });
 

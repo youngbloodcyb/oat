@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { NodeData, NodeType } from "@/db/schema";
 import { nodeSearchTitle } from "@/lib/node-search";
+import { rerankDocuments } from "@/lib/rerank";
 
 // Shared by the search server actions and the agent's board tools. Callers
 // must pass an authenticated `userId`; it is never accepted from a client.
@@ -28,12 +29,21 @@ type SearchRow = {
   type: NodeType;
   data: NodeData;
   excerpt: string;
+  rerankText: string;
   positionX: number;
   positionY: number;
   score: number | string;
   keywordMatch: boolean;
   semanticMatch: boolean;
 };
+
+// How much node text the reranker sees, and how many hybrid candidates it
+// reorders. Cohere bills per 100 documents, so the pool stays at or under 100.
+const RERANK_TEXT_CHARS = 2_000;
+
+export function rerankPoolSize(limit: number): number {
+  return Math.min(Math.max(limit * 3, 30), 100);
+}
 
 type BoardScope = { boardId: string; mode: "only" | "exclude" };
 
@@ -58,6 +68,7 @@ export async function runSearch({
   scope?: BoardScope;
 }): Promise<NodeSearchResult[]> {
   const candidateLimit = Math.min(Math.max(limit * 5, 50), 200);
+  const poolSize = rerankPoolSize(limit);
   const semanticBoardFilter = boardFilter(sql`e.board_id`, scope);
   const keywordBoardFilter = boardFilter(sql`n.board_id`, scope);
   const finalBoardFilter = boardFilter(sql`n.board_id`, scope);
@@ -132,6 +143,7 @@ export async function runSearch({
       n.type,
       n.data,
       left(n.search_text, 280) AS excerpt,
+      left(n.search_text, ${RERANK_TEXT_CHARS}) AS "rerankText",
       n.position_x AS "positionX",
       n.position_y AS "positionY",
       (
@@ -149,10 +161,25 @@ export async function runSearch({
     WHERE true
       ${finalBoardFilter}
     ORDER BY score DESC, n.updated_at DESC
-    LIMIT ${limit}
+    LIMIT ${poolSize}
   `);
 
-  return result.rows.map((row) => ({
+  const rows = result.rows;
+  const ranking = await rerankDocuments({
+    query,
+    documents: rows.map((row) => {
+      const title = nodeSearchTitle(row.data, row.excerpt);
+      return `${title}\n\n${row.rerankText ?? row.excerpt}`;
+    }),
+    topN: limit,
+  });
+
+  // Without a reranker ranking, keep the hybrid (RRF) order and score.
+  const ranked = ranking
+    ? ranking.map(({ index, score }) => ({ row: rows[index], score }))
+    : rows.slice(0, limit).map((row) => ({ row, score: Number(row.score) }));
+
+  return ranked.map(({ row, score }) => ({
     nodeId: row.nodeId,
     boardId: row.boardId,
     boardName: row.boardName,
@@ -160,7 +187,7 @@ export async function runSearch({
     title: nodeSearchTitle(row.data, row.excerpt),
     excerpt: row.excerpt,
     position: { x: row.positionX, y: row.positionY },
-    score: Number(row.score),
+    score,
     matchedBy: {
       keyword: row.keywordMatch,
       semantic: row.semanticMatch,
