@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { drawScene } from "./demo-scene";
+import { createSceneRenderer } from "./demo-scene";
 import { compactWidth, stillFrame } from "./demo-timeline";
 
 export function BoardDemo() {
@@ -15,13 +15,23 @@ export function BoardDemo() {
     const ctx = element?.getContext("2d");
     if (!element || !ctx) return;
 
+    const renderer = () => createSceneRenderer(ctx, getComputedStyle(element));
+    let drawScene = renderer();
+    const themeObserver = new MutationObserver(() => {
+      drawScene = renderer();
+      drawScene(elapsed, width);
+    });
+    themeObserver.observe(document.documentElement, {
+      attributeFilter: ["class"],
+    });
+
     const observer = new ResizeObserver(() => {
       const scale = Math.min(window.devicePixelRatio, 2);
       element.width = Math.round(element.clientWidth * scale);
       width = element.clientWidth < 600 ? compactWidth : 900;
       element.height = Math.round((element.width * 450) / width);
       ctx.setTransform(element.width / width, 0, 0, element.height / 450, 0, 0);
-      drawScene(ctx, elapsed, width);
+      drawScene(elapsed, width);
     });
     observer.observe(element);
 
@@ -30,14 +40,14 @@ export function BoardDemo() {
     const animate = (now: number) => {
       elapsed += Math.min(64, now - previous);
       previous = now;
-      drawScene(ctx, elapsed, width);
+      drawScene(elapsed, width);
       frame = requestAnimationFrame(animate);
     };
     const syncMotion = () => {
       cancelAnimationFrame(frame);
       if (motion.matches) {
         elapsed = stillFrame;
-        drawScene(ctx, elapsed, width);
+        drawScene(elapsed, width);
       } else {
         previous = performance.now();
         frame = requestAnimationFrame(animate);
@@ -47,6 +57,7 @@ export function BoardDemo() {
     motion.addEventListener("change", syncMotion);
     return () => {
       motion.removeEventListener("change", syncMotion);
+      themeObserver.disconnect();
       observer.disconnect();
       cancelAnimationFrame(frame);
     };

@@ -54,10 +54,10 @@ export default function WelcomePage() {
               <span className="size-5 rounded-full bg-primary" />
             </div>
           </div>
-          <div className="relative bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[20px_20px]">
+          <div className="relative bg-background bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[20px_20px]">
             <svg
               aria-hidden="true"
-              className="absolute inset-0 size-full text-neutral-900"
+              className="absolute inset-0 size-full text-card-foreground"
               viewBox="0 0 80 450"
               preserveAspectRatio="xMinYMid meet"
             >
@@ -67,8 +67,8 @@ export default function WelcomePage() {
                 width="44"
                 height="204"
                 rx="9"
-                fill="white"
-                stroke="#ddd"
+                fill="var(--card)"
+                stroke="var(--border)"
                 className="drop-shadow-md"
               />
               <ArticleIcon x="34" y="135" size={20} />
