@@ -1,14 +1,15 @@
 // @vitest-environment node
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { expect, it } from "vitest";
-import { proxy } from "./proxy";
+import { config, proxy } from "./proxy";
 
 const origin = "https://oat.example";
 
 it("serves the public homepage at the root for visitors", () => {
-  const response = proxy(new NextRequest(origin + "/?source=test"));
+  const response = proxy(new NextRequest(`${origin}/?source=test`));
   expect(response.headers.get("x-middleware-rewrite")).toBe(
-    origin + "/welcome?source=test",
+    `${origin}/welcome?source=test`,
   );
 });
 
@@ -19,6 +20,17 @@ it("keeps the boards index at the root for a session cookie", () => {
 });
 
 it("still redirects visitors opening a board to login", () => {
-  const response = proxy(new NextRequest(origin + "/example-board"));
-  expect(response.headers.get("location")).toBe(origin + "/login");
+  const response = proxy(new NextRequest(`${origin}/example-board`));
+  expect(response.headers.get("location")).toBe(`${origin}/login`);
+});
+
+it.each([
+  ["/", true],
+  ["/example-board", true],
+  ["/login", false],
+  ["/icon", false],
+] as const)("applies the session check to %s as expected", (url, expected) => {
+  expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(
+    expected,
+  );
 });
