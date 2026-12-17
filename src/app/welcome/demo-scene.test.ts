@@ -31,16 +31,16 @@ function labelsAt(time: number) {
 }
 
 it("reveals the coastal image colors after upload", () => {
-  expect(labelsAt(1050)).toContainEqual(expect.stringMatching(/^Uploading/));
-  expect(labelsAt(1500)).not.toContain("26799A");
-  expect(labelsAt(2100)).toEqual(
+  expect(labelsAt(1500)).toContainEqual(expect.stringMatching(/^Uploading/));
+  expect(labelsAt(2200)).not.toContain("26799A");
+  expect(labelsAt(3800)).toEqual(
     expect.arrayContaining(["Palette", "26799A", "FFB258"]),
   );
 });
 
 it("turns the chat suggestion into a fallback card with a domain and path", () => {
-  expect(labelsAt(5300)).toContain("+ Add");
-  expect(labelsAt(5800)).toEqual(
+  expect(labelsAt(11000)).toContain("+ Add");
+  expect(labelsAt(12000)).toEqual(
     expect.arrayContaining(["✓ Added", "Saving…"]),
   );
   expect(labelsAt(stillFrame)).toEqual([
