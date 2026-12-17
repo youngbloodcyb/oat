@@ -28,6 +28,7 @@ it.each([
   ["/", true],
   ["/example-board", true],
   ["/login", false],
+  ["/welcome", false],
   ["/icon", false],
 ] as const)("applies the session check to %s as expected", (url, expected) => {
   expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(

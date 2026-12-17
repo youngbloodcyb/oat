@@ -21,6 +21,6 @@ export function proxy(request: NextRequest) {
 export const config = {
   // `eve` routes authenticate through the agent's own channel policy.
   matcher: [
-    "/((?!api|eve|login|icon$|\\.well-known/workflow|\\.well-known/ucp|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)",
+    "/((?!api|eve|login|welcome$|icon$|\\.well-known/workflow|\\.well-known/ucp|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)",
   ],
 };
