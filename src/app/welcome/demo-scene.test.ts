@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { duration, sceneAt } from "./demo-scene";
 
 it("keeps the cursor on the poster throughout both drags", () => {
-  for (const time of [1200, 1800, 2500, duration - 1800]) {
+  for (const time of [800, 1200, 1700, duration - 1200]) {
     const frame = sceneAt(time);
     expect(frame.dragging).toBe(true);
     expect(frame.cursorX - frame.posterX).toBeCloseTo(110);
@@ -11,7 +11,7 @@ it("keeps the cursor on the poster throughout both drags", () => {
 });
 
 it("tracks the bottom-right handle and preserves the illustration ratio", () => {
-  for (const time of [3800, 4300, 4800, duration - 4300]) {
+  for (const time of [2550, 2900, 3200, duration - 2900]) {
     const frame = sceneAt(time);
     expect(frame.resizing).toBe(true);
     expect(frame.cursorX).toBeCloseTo(420 + frame.width);
@@ -21,6 +21,7 @@ it("tracks the bottom-right handle and preserves the illustration ratio", () => 
 });
 
 it("rests on the arranged board and loops without a jump", () => {
+  expect(duration).toBe(8000);
   expect(sceneAt(duration / 2)).toMatchObject({
     posterX: 165,
     width: 310,

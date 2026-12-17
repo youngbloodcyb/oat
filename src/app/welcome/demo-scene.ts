@@ -1,4 +1,4 @@
-export const duration = 12000;
+export const duration = 8000;
 
 function ease(time: number, start: number, end: number) {
   const t = Math.max(0, Math.min(1, (time - start) / (end - start)));
@@ -9,11 +9,11 @@ function ease(time: number, start: number, end: number) {
 export function sceneAt(elapsed: number) {
   const phase = elapsed % duration;
   const time = Math.min(phase, duration - phase);
-  const approach = ease(time, 200, 1050);
-  const drag = ease(time, 1250, 2450);
-  const reach = ease(time, 2700, 3650);
-  const resize = ease(time, 3850, 4750);
-  const release = ease(time, 5000, 5700);
+  const approach = ease(time, 100, 700);
+  const drag = ease(time, 825, 1625);
+  const reach = ease(time, 1800, 2425);
+  const resize = ease(time, 2575, 3175);
+  const release = ease(time, 3350, 3800);
   const posterX = 260 - 95 * drag;
   const posterY = 85 - 35 * drag;
   const width = 217 + 93 * resize;
@@ -37,8 +37,8 @@ export function sceneAt(elapsed: number) {
       39 * reach +
       54 * resize +
       35 * release,
-    dragging: time >= 1150 && time < 2600,
-    resizing: time >= 3750 && time < 4900,
+    dragging: time >= 750 && time < 1750,
+    resizing: time >= 2500 && time < 3275,
   };
 }
 
