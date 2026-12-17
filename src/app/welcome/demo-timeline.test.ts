@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { duration, prompt, reply, sceneAt, stillFrame } from "./demo-timeline";
+import {
+  compactWidth,
+  duration,
+  prompt,
+  reply,
+  sceneAt,
+  stillFrame,
+} from "./demo-timeline";
 
 it("uploads the image before revealing its extracted colors", () => {
   const uploading = sceneAt(1200);
@@ -35,7 +42,7 @@ it("types, sends, streams a suggestion and adds it once", () => {
   expect(sceneAt(6100)).toMatchObject({ added: true, saving: false });
 });
 
-it.each([600, 900])(
+it.each([compactWidth, 900])(
   "tracks both drags and the chat controls at width %i",
   (width) => {
     for (const t of [200, 400, 600]) {
@@ -52,6 +59,9 @@ it.each([600, 900])(
       expect(frame.pressed).toBe(true);
       expect(frame.cursorX).toBeCloseTo(frame.panelX + x);
     }
+    const added = sceneAt(6100, width);
+    expect(added.imageX + 240).toBeLessThan(added.panelX);
+    expect(added.linkX + 240).toBeLessThan(added.panelX);
     for (const t of [6900, 7100, 7300]) {
       const frame = sceneAt(t, width);
       expect(frame.dragging).toBe(true);

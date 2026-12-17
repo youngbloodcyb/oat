@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { drawScene } from "./demo-scene";
-import { stillFrame } from "./demo-timeline";
+import { compactWidth, stillFrame } from "./demo-timeline";
 
 export function BoardDemo() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -18,7 +18,7 @@ export function BoardDemo() {
     const observer = new ResizeObserver(() => {
       const scale = Math.min(window.devicePixelRatio, 2);
       element.width = Math.round(element.clientWidth * scale);
-      width = element.clientWidth < 600 ? 600 : 900;
+      width = element.clientWidth < 600 ? compactWidth : 900;
       element.height = Math.round((element.width * 450) / width);
       ctx.setTransform(element.width / width, 0, 0, element.height / 450, 0, 0);
       drawScene(ctx, elapsed, width);
@@ -57,7 +57,7 @@ export function BoardDemo() {
       ref={canvas}
       width={900}
       height={450}
-      className="relative block aspect-[4/3] w-full min-[666px]:aspect-[2/1]"
+      className="relative block aspect-[64/45] w-full min-[666px]:aspect-[2/1]"
       aria-label="A cursor adds a coastal illustration, reveals its brand colors in Palette, asks chat for a vintage travel font and adds the suggested link beside a Riviera poster."
     />
   );

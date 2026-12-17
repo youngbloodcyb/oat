@@ -274,8 +274,11 @@ function linkCard(ctx: Context, frame: Frame) {
 export function drawScene(ctx: Context, elapsed: number, width: number) {
   const frame = sceneAt(elapsed, width);
   ctx.clearRect(0, 0, width, 450);
+  ctx.save();
+  ctx.globalAlpha = frame.posterOpacity;
   card(ctx, 90 + frame.offset, 52, 230, 345);
   poster(ctx);
+  ctx.restore();
   ctx.restore();
 
   ctx.save();

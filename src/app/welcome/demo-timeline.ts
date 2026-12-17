@@ -1,3 +1,4 @@
+export const compactWidth = 640;
 export const duration = 8000;
 export const stillFrame = 7450;
 export const prompt = "Find a vintage travel font";
@@ -13,10 +14,16 @@ export function sceneAt(elapsed: number, width = 900) {
   const panelX = width - 300;
   const open = ease(t, 1200, 1470) - ease(t, 6200, 6500);
   const offset = ((width - 600) / 2) * (1 - open);
+  // On phones keep the uploaded image and new link beside the sidebar.
+  const compact = width === compactWidth ? open : 0;
   const drag = ease(t, 6860, 7330);
-  const linkX = offset + 180 + drag * 160;
-  const linkY = 133 + drag * 78;
-  const imageX = offset + 340 + (width - offset - 340) * (1 - ease(t, 0, 630));
+  const linkX = offset + 180 + drag * 160 - compact * 95;
+  const linkY = 133 + (drag + compact) * 78;
+  const imageX =
+    offset +
+    340 -
+    compact * 255 +
+    (width - offset - 340) * (1 - ease(t, 0, 630));
   const imageY = 52 + 90 * (1 - ease(t, 0, 630));
   const panel = !open ? null : t < 2700 ? "palette" : "chat";
 
@@ -55,6 +62,7 @@ export function sceneAt(elapsed: number, width = 900) {
 
   return {
     offset,
+    posterOpacity: 1 - compact,
     panel,
     panelX: width - 300 * open,
     imageX,
