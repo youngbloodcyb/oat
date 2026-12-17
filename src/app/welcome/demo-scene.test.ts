@@ -1,33 +1,54 @@
-import { expect, it } from "vitest";
-import { duration, sceneAt } from "./demo-scene";
+import { afterEach, expect, it, vi } from "vitest";
+import { drawScene } from "./demo-scene";
+import { stillFrame } from "./demo-timeline";
 
-it("keeps the cursor on the poster throughout both drags", () => {
-  for (const time of [800, 1200, 1700, duration - 1200]) {
-    const frame = sceneAt(time);
-    expect(frame.dragging).toBe(true);
-    expect(frame.cursorX - frame.posterX).toBeCloseTo(110);
-    expect(frame.cursorY - frame.posterY).toBeCloseTo(165);
-  }
+afterEach(() => vi.unstubAllGlobals());
+
+function labelsAt(time: number) {
+  vi.stubGlobal("Path2D", class {});
+  const labels: string[] = [];
+  const ctx = {
+    save() {},
+    restore() {},
+    translate() {},
+    scale() {},
+    clearRect() {},
+    fillRect() {},
+    beginPath() {},
+    arc() {},
+    roundRect() {},
+    fill() {},
+    stroke() {},
+    clip() {},
+    createLinearGradient: () => ({ addColorStop() {} }),
+    fillText(text: string) {
+      labels.push(text);
+    },
+    measureText: (text: string) => ({ width: text.length * 7 }),
+  };
+  drawScene(ctx as unknown as CanvasRenderingContext2D, time, 900);
+  return labels;
+}
+
+it("reveals the coastal image colors after upload", () => {
+  expect(labelsAt(1050)).toContainEqual(expect.stringMatching(/^Uploading/));
+  expect(labelsAt(1500)).not.toContain("26799A");
+  expect(labelsAt(2100)).toEqual(
+    expect.arrayContaining(["Palette", "26799A", "FFB258"]),
+  );
 });
 
-it("tracks the bottom-right handle and preserves the illustration ratio", () => {
-  for (const time of [2550, 2900, 3200, duration - 2900]) {
-    const frame = sceneAt(time);
-    expect(frame.resizing).toBe(true);
-    expect(frame.cursorX).toBeCloseTo(420 + frame.width);
-    expect(frame.cursorY).toBeCloseTo(50 + frame.height);
-    expect(frame.width / frame.height).toBeCloseTo(31 / 18);
-  }
-});
-
-it("rests on the arranged board and loops without a jump", () => {
-  expect(duration).toBe(8000);
-  expect(sceneAt(duration / 2)).toMatchObject({
-    posterX: 165,
-    width: 310,
-    dragging: false,
-    resizing: false,
-  });
-  expect(sceneAt(duration - 1)).toEqual(sceneAt(0));
-  expect(sceneAt(duration + 1)).toEqual(sceneAt(0));
+it("turns the chat suggestion into a fallback card with a domain and path", () => {
+  expect(labelsAt(5300)).toContain("+ Add");
+  expect(labelsAt(5800)).toEqual(
+    expect.arrayContaining(["✓ Added", "Saving…"]),
+  );
+  expect(labelsAt(stillFrame)).toEqual([
+    "Riviera",
+    "C Ô T E   D ’ A Z U R",
+    "type.example",
+    "/marina",
+    "Marina Serif",
+    "type.example",
+  ]);
 });

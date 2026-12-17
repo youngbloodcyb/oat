@@ -55,16 +55,28 @@ export default function WelcomePage() {
             </div>
           </div>
           <div className="relative bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[20px_20px]">
-            <div
+            <svg
               aria-hidden="true"
-              className="absolute top-1/2 left-[3%] flex -translate-y-1/2 flex-col gap-2 rounded-lg border bg-card p-1.5 text-xs shadow-md sm:gap-4 sm:p-2 sm:text-lg"
+              className="absolute inset-0 size-full text-neutral-900"
+              viewBox="0 0 80 450"
+              preserveAspectRatio="xMinYMid meet"
             >
-              <ArticleIcon />
-              <ChatCircleIcon />
-              <SparkleIcon />
-              <PaletteIcon />
-              <PlugsIcon />
-            </div>
+              <rect
+                x="22"
+                y="123"
+                width="44"
+                height="204"
+                rx="9"
+                fill="white"
+                stroke="#ddd"
+                className="drop-shadow-md"
+              />
+              <ArticleIcon x="34" y="135" size={20} />
+              <ChatCircleIcon x="34" y="175" size={20} />
+              <SparkleIcon x="34" y="215" size={20} />
+              <PaletteIcon x="34" y="255" size={20} />
+              <PlugsIcon x="34" y="295" size={20} />
+            </svg>
             <BoardDemo />
           </div>
         </figure>

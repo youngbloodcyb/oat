@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { drawScene, duration } from "./demo-scene";
+import { drawScene } from "./demo-scene";
+import { stillFrame } from "./demo-timeline";
 
 export function BoardDemo() {
   const canvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let elapsed = duration / 2;
+    let elapsed = 0;
+    let width = 900;
     const element = canvas.current;
     const ctx = element?.getContext("2d");
     if (!element || !ctx) return;
@@ -16,9 +18,10 @@ export function BoardDemo() {
     const observer = new ResizeObserver(() => {
       const scale = Math.min(window.devicePixelRatio, 2);
       element.width = Math.round(element.clientWidth * scale);
-      element.height = Math.round(element.width / 2);
-      ctx.setTransform(element.width / 900, 0, 0, element.height / 450, 0, 0);
-      drawScene(ctx, elapsed);
+      width = element.clientWidth < 600 ? 600 : 900;
+      element.height = Math.round((element.width * 450) / width);
+      ctx.setTransform(element.width / width, 0, 0, element.height / 450, 0, 0);
+      drawScene(ctx, elapsed, width);
     });
     observer.observe(element);
 
@@ -27,14 +30,14 @@ export function BoardDemo() {
     const animate = (now: number) => {
       elapsed += Math.min(64, now - previous);
       previous = now;
-      drawScene(ctx, elapsed);
+      drawScene(ctx, elapsed, width);
       frame = requestAnimationFrame(animate);
     };
     const syncMotion = () => {
       cancelAnimationFrame(frame);
       if (motion.matches) {
-        elapsed = duration / 2;
-        drawScene(ctx, elapsed);
+        elapsed = stillFrame;
+        drawScene(ctx, elapsed, width);
       } else {
         previous = performance.now();
         frame = requestAnimationFrame(animate);
@@ -54,8 +57,8 @@ export function BoardDemo() {
       ref={canvas}
       width={900}
       height={450}
-      className="block aspect-[2/1] w-full"
-      aria-label="A cursor arranges a Riviera poster and resizes a sailboat illustration alongside a color palette and campaign notes."
+      className="relative block aspect-[4/3] w-full min-[666px]:aspect-[2/1]"
+      aria-label="A cursor adds a coastal illustration, reveals its brand colors in Palette, asks chat for a vintage travel font and adds the suggested link beside a Riviera poster."
     />
   );
 }
