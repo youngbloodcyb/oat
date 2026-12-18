@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
   createNode: vi.fn(),
   updateNode: vi.fn(),
+  removeNode: vi.fn(),
   patchImageNode: vi.fn(),
   extractPdfMarkdown: vi.fn(),
   toastError: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock("@/services/nodes", () => ({
   createNode: mocks.createNode,
   duplicateNode: vi.fn(),
   patchImageNode: mocks.patchImageNode,
-  removeNode: vi.fn(),
+  removeNode: mocks.removeNode,
   updateNode: mocks.updateNode,
 }));
 
@@ -56,6 +57,8 @@ beforeEach(() => {
     croppingImageNodeId: null,
   });
   mocks.extractPdfMarkdown.mockResolvedValue(null);
+  mocks.removeNode.mockResolvedValue(undefined);
+  mocks.updateNode.mockResolvedValue(undefined);
 });
 
 describe("addDraft optimistic nodes", () => {
@@ -105,6 +108,10 @@ describe("addDraft optimistic nodes", () => {
       );
     });
 
+    expect(useBoardStore.getState().pendingNodes[0]).toMatchObject({
+      selectable: true,
+      deletable: true,
+    });
     expect(useBoardStore.getState().pendingNodes[0]?.data.preview).toEqual({
       kind: "image",
       src: "blob:image-preview",
@@ -309,17 +316,185 @@ describe("addDraft optimistic nodes", () => {
       }),
     );
   });
+
+  it("carries pending image resizes through creation and promotion", async () => {
+    const upload = deferred<{ pathname: string }>();
+    const creation = deferred<string>();
+    const decoded = deferred<void>();
+    mocks.upload.mockReturnValue(upload.promise);
+    mocks.createNode.mockReturnValue(creation.promise);
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        decode = () => decoded.promise;
+      },
+    );
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:resized-preview");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const { result } = renderHook(() => useBoardActions("board-a"));
+    const file = new File(["image"], "photo.png", { type: "image/png" });
+
+    act(() => {
+      result.current.addDraft(
+        { kind: "image", file, alt: file.name },
+        { x: 0, y: 0 },
+      );
+    });
+
+    const pendingId = useBoardStore.getState().pendingNodes[0]?.id ?? "";
+    act(() => {
+      useBoardStore.getState().onNodesChange([
+        {
+          id: pendingId,
+          type: "dimensions",
+          dimensions: { width: 400, height: 300 },
+          resizing: true,
+          setAttributes: true,
+        },
+      ]);
+    });
+
+    act(() => upload.resolve({ pathname: "user-a/board-a/photo.png" }));
+    await waitFor(() => expect(mocks.createNode).toHaveBeenCalledOnce());
+    expect(mocks.createNode).toHaveBeenCalledWith(
+      expect.objectContaining({ style: { width: 400, height: 300 } }),
+    );
+
+    // Resize again while `createNode` is in flight.
+    act(() => {
+      useBoardStore.getState().onNodesChange([
+        {
+          id: pendingId,
+          type: "dimensions",
+          dimensions: { width: 500, height: 375 },
+          resizing: false,
+          setAttributes: true,
+        },
+      ]);
+    });
+
+    act(() => creation.resolve("image-real"));
+    await waitFor(() => {
+      expect(useBoardStore.getState().nodes[0]?.id).toBe("image-real");
+    });
+    expect(useBoardStore.getState().nodes[0]?.style).toEqual({
+      width: 500,
+      height: 375,
+    });
+    await waitFor(() => {
+      expect(mocks.updateNode).toHaveBeenCalledWith(
+        expect.objectContaining({
+          nodeId: "image-real",
+          style: { width: 500, height: 375 },
+        }),
+      );
+    });
+
+    vi.unstubAllGlobals();
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
+
+  it("skips createNode when a pending image is deleted before upload finishes", async () => {
+    const upload = deferred<{ pathname: string }>();
+    mocks.upload.mockReturnValue(upload.promise);
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:deleted-preview");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const { result } = renderHook(() => useBoardActions("board-a"));
+    const file = new File(["image"], "photo.png", { type: "image/png" });
+
+    act(() => {
+      result.current.addDraft(
+        { kind: "image", file, alt: file.name },
+        { x: 0, y: 0 },
+      );
+    });
+
+    const pendingId = useBoardStore.getState().pendingNodes[0]?.id ?? "";
+    act(() => useBoardStore.getState().removePendingNode(pendingId));
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:deleted-preview");
+
+    await act(async () => {
+      upload.resolve({ pathname: "user-a/board-a/photo.png" });
+      await upload.promise;
+    });
+    expect(mocks.createNode).not.toHaveBeenCalled();
+    expect(useBoardStore.getState().nodes).toEqual([]);
+
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
+
+  it("removes the created node if its pending draft was deleted while saving", async () => {
+    const creation = deferred<string>();
+    mocks.upload.mockResolvedValue({ pathname: "user-a/board-a/photo.png" });
+    mocks.createNode.mockReturnValue(creation.promise);
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:saving-deleted");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const { result } = renderHook(() => useBoardActions("board-a"));
+    const file = new File(["image"], "photo.png", { type: "image/png" });
+
+    act(() => {
+      result.current.addDraft(
+        { kind: "image", file, alt: file.name },
+        { x: 0, y: 0 },
+      );
+    });
+    await waitFor(() => expect(mocks.createNode).toHaveBeenCalledOnce());
+
+    const pendingId = useBoardStore.getState().pendingNodes[0]?.id ?? "";
+    act(() => useBoardStore.getState().removePendingNode(pendingId));
+
+    act(() => creation.resolve("image-orphan"));
+    await waitFor(() => {
+      expect(mocks.removeNode).toHaveBeenCalledWith(
+        "image-orphan",
+        expect.any(String),
+      );
+    });
+    expect(useBoardStore.getState().nodes).toEqual([]);
+
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
 });
 
 describe("replaceImage", () => {
-  it("persists the replacement and refreshes the rendered image URL", async () => {
+  it("shows the cropped blob immediately and hands off once preloaded", async () => {
     vi.spyOn(Date, "now").mockReturnValue(1234);
     vi.spyOn(globalThis, "fetch").mockResolvedValue({
       blob: async () => new Blob(["cropped"], { type: "image/png" }),
     } as Response);
-    mocks.upload.mockResolvedValue({
-      pathname: "user-a/board-a/crop.png",
-    });
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:cropped-preview");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const upload = deferred<{ pathname: string }>();
+    const decoded = deferred<void>();
+    mocks.upload.mockReturnValue(upload.promise);
+    mocks.patchImageNode.mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        decode = () => decoded.promise;
+      },
+    );
     useBoardStore.setState({
       nodes: [
         {
@@ -336,9 +511,26 @@ describe("replaceImage", () => {
     });
     const { result } = renderHook(() => useBoardActions("board-a"));
 
-    await act(() =>
-      result.current.replaceImage("image-1", "data:image/png;base64,crop"),
-    );
+    let pendingReplace!: Promise<void>;
+    act(() => {
+      pendingReplace = result.current.replaceImage(
+        "image-1",
+        "data:image/png;base64,crop",
+      );
+    });
+
+    await waitFor(() => {
+      expect(useBoardStore.getState().nodes[0]?.data).toEqual({
+        kind: "image",
+        src: "blob:cropped-preview",
+        alt: "Photo",
+      });
+    });
+
+    await act(async () => {
+      upload.resolve({ pathname: "user-a/board-a/crop.png" });
+      await pendingReplace;
+    });
 
     expect(mocks.patchImageNode).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -347,10 +539,68 @@ describe("replaceImage", () => {
         realtimeSourceId: expect.any(String),
       }),
     );
+    // Stays on the local blob until the stored image finishes decoding.
+    expect(useBoardStore.getState().nodes[0]?.data).toEqual({
+      kind: "image",
+      src: "blob:cropped-preview",
+      alt: "Photo",
+    });
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    await act(async () => decoded.resolve());
     expect(useBoardStore.getState().nodes[0]?.data).toEqual({
       kind: "image",
       src: "/api/files/image-1?v=1234",
       alt: "Photo",
     });
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:cropped-preview");
+
+    vi.unstubAllGlobals();
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
+
+  it("reverts to the previous image and revokes the blob when upload fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      blob: async () => new Blob(["cropped"], { type: "image/png" }),
+    } as Response);
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:failed-crop");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    mocks.upload.mockRejectedValueOnce(new Error("Upload failed"));
+    useBoardStore.setState({
+      nodes: [
+        {
+          id: "image-1",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            kind: "image",
+            src: "/api/files/image-1",
+            alt: "Photo",
+          },
+        },
+      ],
+    });
+    const { result } = renderHook(() => useBoardActions("board-a"));
+
+    await expect(
+      act(() =>
+        result.current.replaceImage("image-1", "data:image/png;base64,crop"),
+      ),
+    ).rejects.toThrow("Upload failed");
+
+    expect(useBoardStore.getState().nodes[0]?.data).toEqual({
+      kind: "image",
+      src: "/api/files/image-1",
+      alt: "Photo",
+    });
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:failed-crop");
+
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
   });
 });
