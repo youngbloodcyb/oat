@@ -6,23 +6,30 @@ import { NodeShell } from "@/components/nodes/node-shell";
 import type { ImageNode as ImageNodeType } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const isLocal = (src: string) => src.startsWith("blob:");
+const isLocal = (src: string) =>
+  src.startsWith("blob:") || src.startsWith("data:");
 
 export function ImageNode({ id, data, selected }: NodeProps<ImageNodeType>) {
-  // A just-pasted image renders from its local copy, so there's nothing to
-  // wait on — skip the blur-in.
+  // A just-pasted or cropped image renders from its local copy, so there's
+  // nothing to wait on — skip the blur-in.
   const [loaded, setLoaded] = useState(() => isLocal(data.src));
   const prevSrc = useRef(data.src);
 
-  // Re-blur whenever the node's image changes; the node is only ever
-  // client-rendered, so there's no hydration race to miss `onLoad` for —
-  // it fires even for a cached image, just quickly. Swapping a local copy
-  // for its stored (preloaded) twin is the same image, so it stays sharp.
+  // Re-blur whenever switching between two remote images; the node is only
+  // ever client-rendered, so there's no hydration race to miss `onLoad` for —
+  // it fires even for a cached image, just quickly. Swapping to a local copy
+  // (e.g. optimistic crop) or from a local copy to its preloaded stored twin
+  // stays sharp.
   useEffect(() => {
     const from = prevSrc.current;
     prevSrc.current = data.src;
-    if (from !== data.src && !isLocal(from)) setLoaded(false);
+    if (from === data.src) return;
+    if (isLocal(data.src)) setLoaded(true);
+    else if (!isLocal(from)) setLoaded(false);
   }, [data.src]);
+
+  const local = isLocal(data.src);
+  const sharp = loaded || local;
 
   return (
     <NodeShell
@@ -37,13 +44,14 @@ export function ImageNode({ id, data, selected }: NodeProps<ImageNodeType>) {
         <img
           src={data.src}
           alt={data.alt ?? ""}
+          decoding={local ? "sync" : undefined}
           onLoad={() => setLoaded(true)}
           // Tailwind's blur-* utilities compose through a CSS custom
           // property (--tw-blur) holding the whole `blur(Npx)` call, which
           // browsers don't interpolate — switching classes just snaps. Set
           // `filter` directly so its own value animates.
           style={{
-            filter: loaded ? "blur(0px)" : "blur(16px)",
+            filter: sharp ? "blur(0px)" : "blur(16px)",
             transition: "filter 500ms ease-out",
           }}
           className={cn(

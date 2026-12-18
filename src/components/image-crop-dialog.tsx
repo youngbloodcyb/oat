@@ -36,7 +36,6 @@ export function ImageCropDialog({ boardId }: { boardId: string }) {
   const fit = data?.fit ?? "cover";
 
   const [file, setFile] = useState<File | null>(null);
-  const [applying, setApplying] = useState(false);
 
   // Turn the stored image URL back into a File for the cropper.
   useEffect(() => {
@@ -62,17 +61,13 @@ export function ImageCropDialog({ boardId }: { boardId: string }) {
     if (!next) closeImageCrop();
   };
 
-  const handleCrop = async (croppedDataUrl: string) => {
+  const handleCrop = (croppedDataUrl: string) => {
     if (!croppingId) return;
-    setApplying(true);
-    try {
-      await replaceImage(croppingId, croppedDataUrl);
-      closeImageCrop();
-    } catch {
+    const nodeId = croppingId;
+    closeImageCrop();
+    void replaceImage(nodeId, croppedDataUrl).catch(() => {
       toast.error("Couldn't apply crop");
-    } finally {
-      setApplying(false);
-    }
+    });
   };
 
   return (
@@ -113,8 +108,8 @@ export function ImageCropDialog({ boardId }: { boardId: string }) {
                   </Button>
                 </ImageCropReset>
                 <ImageCropApply asChild>
-                  <Button type="button" size="sm" disabled={applying}>
-                    {applying ? "Applying…" : "Apply crop"}
+                  <Button type="button" size="sm">
+                    Apply crop
                   </Button>
                 </ImageCropApply>
               </div>

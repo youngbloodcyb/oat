@@ -223,4 +223,100 @@ describe("remote node events", () => {
       croppingImageNodeId: null,
     });
   });
+
+  it("preserves local image blob URLs across same-board snapshots and remote updates", () => {
+    const localImage: BoardNode = {
+      id: "img-1",
+      type: "image",
+      position: { x: 0, y: 0 },
+      data: { kind: "image", src: "blob:local-img", alt: "Photo" },
+    };
+    useBoardStore.getState().setNodes("board-a", [localImage]);
+
+    useBoardStore.getState().setNodes("board-a", [
+      {
+        ...localImage,
+        data: {
+          kind: "image",
+          src: "/api/files/img-1",
+          alt: "Photo",
+          fit: "contain",
+        },
+      },
+    ]);
+    expect(useBoardStore.getState().nodes[0]?.data).toEqual({
+      kind: "image",
+      src: "blob:local-img",
+      alt: "Photo",
+      fit: "contain",
+    });
+
+    useBoardStore.getState().upsertRemoteNode({
+      ...localImage,
+      position: { x: 25, y: 35 },
+      data: {
+        kind: "image",
+        src: "/api/files/img-1",
+        alt: "Photo",
+        fit: "cover",
+      },
+    });
+    expect(useBoardStore.getState().nodes[0]).toMatchObject({
+      position: { x: 25, y: 35 },
+      data: {
+        kind: "image",
+        src: "blob:local-img",
+        alt: "Photo",
+        fit: "cover",
+      },
+    });
+  });
+
+  it("revokes local node blob URLs when switching boards or removing a node", () => {
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    useBoardStore.getState().setNodes("board-a", [
+      {
+        id: "img-1",
+        type: "image",
+        position: { x: 0, y: 0 },
+        data: { kind: "image", src: "blob:img-1", alt: "One" },
+      },
+      {
+        id: "img-2",
+        type: "image",
+        position: { x: 10, y: 10 },
+        data: { kind: "image", src: "blob:img-2", alt: "Two" },
+      },
+    ]);
+
+    useBoardStore.getState().removeRemoteNode("img-1");
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:img-1");
+
+    useBoardStore.getState().setNodes("board-b", []);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:img-2");
+    revokeObjectURL.mockRestore();
+  });
+
+  it("preserves pending selection, dragging, and measured state on promotion", () => {
+    useBoardStore.getState().addPendingNode({
+      ...pendingNode(),
+      selected: true,
+      dragging: true,
+      measured: { width: 320, height: 200 },
+    });
+
+    useBoardStore
+      .getState()
+      .promotePendingNode("pending:1", persistedNode("node-real"));
+
+    expect(useBoardStore.getState().nodes[0]).toMatchObject({
+      id: "node-real",
+      selected: true,
+      dragging: true,
+      measured: { width: 320, height: 200 },
+    });
+    expect(useBoardStore.getState().selectedNode?.id).toBe("node-real");
+  });
 });

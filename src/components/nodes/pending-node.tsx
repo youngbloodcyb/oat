@@ -7,6 +7,7 @@ import {
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import type { NodeProps } from "@xyflow/react";
+import { NodeShell } from "@/components/nodes/node-shell";
 import { Button } from "@/components/ui/button";
 import type { PendingNode as PendingNodeType } from "@/lib/store";
 
@@ -60,8 +61,39 @@ function Preview({ data }: { data: PendingNodeType["data"] }) {
   }
 }
 
-export function PendingNode({ data }: NodeProps<PendingNodeType>) {
+export function PendingNode({
+  id,
+  data,
+  selected,
+}: NodeProps<PendingNodeType>) {
   const failed = data.phase === "failed";
+
+  // Render uploaded images from their local blob in the exact same NodeShell
+  // frame as ImageNode with no loading chrome, so the upload feels instant and
+  // promotion doesn't jump. Only failures surface UI (with Retry / Remove).
+  if (data.preview.kind === "image" && !failed) {
+    return (
+      <NodeShell
+        id={id}
+        selected={selected}
+        minWidth={80}
+        minHeight={80}
+        keepAspectRatio
+      >
+        <div className="relative h-full w-full bg-muted">
+          {/* biome-ignore lint/performance/noImgElement: blob URLs cannot use the Next image optimizer */}
+          <img
+            src={data.preview.src}
+            alt={data.preview.alt}
+            decoding="sync"
+            className="h-full w-full object-cover"
+            draggable={false}
+          />
+        </div>
+      </NodeShell>
+    );
+  }
+
   const percentage = Math.round(data.progress ?? 0);
   const status =
     data.phase === "uploading"

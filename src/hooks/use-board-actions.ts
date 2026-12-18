@@ -107,8 +107,28 @@ async function handOffLocalImage(
   URL.revokeObjectURL(localSrc);
 }
 
+type NodeDimensions = { width: number; height: number };
+
 function positionsMatch(a: XYPosition, b: XYPosition): boolean {
   return a.x === b.x && a.y === b.y;
+}
+
+function sizesMatch(a: NodeDimensions, b: NodeDimensions): boolean {
+  return a.width === b.width && a.height === b.height;
+}
+
+function pendingSize(
+  node: PendingNode,
+  fallback: NodeDimensions,
+): NodeDimensions {
+  const style = node.style as { width?: unknown; height?: unknown } | undefined;
+  const styleWidth = typeof style?.width === "number" ? style.width : undefined;
+  const styleHeight =
+    typeof style?.height === "number" ? style.height : undefined;
+  return {
+    width: node.width ?? styleWidth ?? fallback.width,
+    height: node.height ?? styleHeight ?? fallback.height,
+  };
 }
 
 /**
@@ -217,16 +237,25 @@ export function useBoardActions(boardId: string) {
             progress: percentage,
           });
         });
-        useBoardStore.getState().updatePendingNode(pendingId, {
+        const stateBeforeCreate = useBoardStore.getState();
+        const currentBeforeCreate = stateBeforeCreate.pendingNodes.find(
+          (node) => node.id === pendingId,
+        );
+        // Skip persisting if the user deleted the pending node on this board
+        // before the upload finished.
+        if (
+          !currentBeforeCreate &&
+          stateBeforeCreate.nodesBoardId === boardId
+        ) {
+          return;
+        }
+        stateBeforeCreate.updatePendingNode(pendingId, {
           phase: "saving",
           progress: fileBacked ? 100 : undefined,
         });
 
-        const beforeCreate =
-          useBoardStore
-            .getState()
-            .pendingNodes.find((node) => node.id === pendingId) ??
-          initialPending;
+        const beforeCreate = currentBeforeCreate ?? initialPending;
+        const beforeCreateStyle = pendingSize(beforeCreate, draftStyle(draft));
         // New nodes go on top of everything already on the board.
         const zIndex = frontZIndex();
         const nodeId = await createNode({
@@ -234,7 +263,7 @@ export function useBoardActions(boardId: string) {
           type: draft.kind as NodeType,
           position: beforeCreate.position,
           data,
-          style: draftStyle(draft),
+          style: beforeCreateStyle,
           zIndex,
           realtimeSourceId: getRealtimeClientId(),
         });
@@ -243,6 +272,9 @@ export function useBoardActions(boardId: string) {
           .getState()
           .pendingNodes.find((node) => node.id === pendingId);
         const finalPosition = latest?.position ?? beforeCreate.position;
+        const finalStyle = latest
+          ? pendingSize(latest, beforeCreateStyle)
+          : beforeCreateStyle;
         const clientData = toClientNodeData(data, nodeId);
         // Keep showing the pasted image's local copy so the node doesn't
         // re-download what the browser already has; swap once it's cached.
@@ -260,19 +292,32 @@ export function useBoardActions(boardId: string) {
               localSrc && clientData.kind === "image"
                 ? { ...clientData, src: localSrc }
                 : clientData,
-            style: draftStyle(draft),
+            style: finalStyle,
             zIndex,
           } as BoardNode);
-        if (promoted && localSrc && clientData.kind === "image") {
+        if (!promoted) {
+          // Removed while `createNode` was in flight on this board — remove the
+          // server row so the deleted image doesn't reappear on reload.
+          if (useBoardStore.getState().nodesBoardId === boardId) {
+            removeNodeAction(nodeId, getRealtimeClientId()).catch((error) =>
+              console.error("node remove failed", error),
+            );
+          }
+          return;
+        }
+        if (localSrc && clientData.kind === "image") {
           void handOffLocalImage(nodeId, localSrc, clientData.src);
         }
 
-        if (promoted && !positionsMatch(finalPosition, beforeCreate.position)) {
+        const moved = !positionsMatch(finalPosition, beforeCreate.position);
+        const resized = !sizesMatch(finalStyle, beforeCreateStyle);
+        if (moved || resized) {
           updateNode({
             nodeId,
-            position: finalPosition,
+            ...(moved ? { position: finalPosition } : {}),
+            ...(resized ? { style: finalStyle } : {}),
             realtimeSourceId: getRealtimeClientId(),
-          }).catch((error) => console.error("node move failed", error));
+          }).catch((error) => console.error("node update failed", error));
         }
       } catch (error) {
         const pendingStillVisible = useBoardStore
@@ -299,6 +344,7 @@ export function useBoardActions(boardId: string) {
       const validationError = isFileDraft(draft)
         ? uploadSizeError(draft.file)
         : null;
+      const isImage = draft.kind === "image";
       const node: PendingNode = {
         id: pendingId,
         type: "pending",
@@ -325,8 +371,8 @@ export function useBoardActions(boardId: string) {
         },
         style: draftStyle(draft),
         zIndex: frontZIndex(),
-        selectable: false,
-        deletable: false,
+        selectable: isImage,
+        deletable: isImage,
       };
       useBoardStore.getState().addPendingNode(node);
       if (!validationError) void processPendingDraft(pendingId, draft);
@@ -343,10 +389,7 @@ export function useBoardActions(boardId: string) {
   }, []);
 
   const removeNode = useCallback((nodeId: string) => {
-    useBoardStore.setState((s) => ({
-      nodes: s.nodes.filter((n) => n.id !== nodeId),
-      selectedNode: s.selectedNode?.id === nodeId ? null : s.selectedNode,
-    }));
+    useBoardStore.getState().removeRemoteNode(nodeId);
     removeNodeAction(nodeId, getRealtimeClientId()).catch((e) =>
       console.error("node remove failed", e),
     );
@@ -434,31 +477,50 @@ export function useBoardActions(boardId: string) {
   );
 
   // Upload a cropped data URL as a new file and point the node at it.
+  // Swaps to a local blob immediately so the crop renders right away, then
+  // hands off to the stored copy once preloaded; reverts on failure.
   const replaceImage = useCallback(
     async (nodeId: string, croppedDataUrl: string) => {
       const blob = await (await fetch(croppedDataUrl)).blob();
       const file = new File([blob], "crop.png", {
         type: blob.type || "image/png",
       });
-      const objectKey = await uploadFile(file);
-      await patchImageNode({
-        nodeId,
-        objectKey,
-        realtimeSourceId: getRealtimeClientId(),
-      });
-      useBoardStore.setState((s) => ({
-        nodes: s.nodes.map((node) =>
-          node.id === nodeId && node.data.kind === "image"
-            ? ({
-                ...node,
-                data: {
-                  ...node.data,
-                  src: `/api/files/${nodeId}?v=${Date.now()}`,
-                },
-              } as BoardNode)
-            : node,
-        ),
-      }));
+      const previous = useBoardStore
+        .getState()
+        .nodes.find((node) => node.id === nodeId);
+      const previousSrc =
+        previous?.data.kind === "image" ? previous.data.src : null;
+      const localSrc = URL.createObjectURL(blob);
+      useBoardStore.getState().updateNodeData(nodeId, { src: localSrc });
+      try {
+        const objectKey = await uploadFile(file);
+        await patchImageNode({
+          nodeId,
+          objectKey,
+          realtimeSourceId: getRealtimeClientId(),
+        });
+        if (previousSrc?.startsWith("blob:") && previousSrc !== localSrc) {
+          URL.revokeObjectURL(previousSrc);
+        }
+        void handOffLocalImage(
+          nodeId,
+          localSrc,
+          `/api/files/${nodeId}?v=${Date.now()}`,
+        );
+      } catch (error) {
+        const current = useBoardStore
+          .getState()
+          .nodes.find((node) => node.id === nodeId);
+        if (
+          previousSrc !== null &&
+          current?.data.kind === "image" &&
+          current.data.src === localSrc
+        ) {
+          useBoardStore.getState().updateNodeData(nodeId, { src: previousSrc });
+        }
+        URL.revokeObjectURL(localSrc);
+        throw error;
+      }
     },
     [uploadFile],
   );
