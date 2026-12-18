@@ -62,15 +62,53 @@ const isPendingNode = (node: CanvasNode): node is PendingNode =>
 const isBoardNode = (node: CanvasNode): node is BoardNode =>
   node.type !== "pending";
 
+const isLocalSrc = (src: string) => src.startsWith("blob:");
+
+function revokeBlobUrl(src: string) {
+  if (isLocalSrc(src) && typeof URL.revokeObjectURL === "function") {
+    URL.revokeObjectURL(src);
+  }
+}
+
 function revokePendingPreview(node: PendingNode) {
   const preview = node.data.preview;
-  if (
-    (preview.kind === "image" || preview.kind === "pdf") &&
-    preview.src.startsWith("blob:") &&
-    typeof URL.revokeObjectURL === "function"
-  ) {
-    URL.revokeObjectURL(preview.src);
+  if (preview.kind === "image" || preview.kind === "pdf") {
+    revokeBlobUrl(preview.src);
   }
+}
+
+function revokeLocalNodeMedia(node: BoardNode) {
+  if (node.data.kind === "image" || node.data.kind === "pdf") {
+    revokeBlobUrl(node.data.src);
+  }
+}
+
+/**
+ * Merge a server snapshot or realtime event onto an existing local node while
+ * keeping client-only interaction state and any local image blob URL that is
+ * still waiting on preloaded handoff.
+ */
+function mergePreservingLocalState(
+  existing: BoardNode,
+  incoming: BoardNode,
+): BoardNode {
+  const data =
+    existing.data.kind === "image" &&
+    incoming.data.kind === "image" &&
+    isLocalSrc(existing.data.src)
+      ? { ...incoming.data, src: existing.data.src }
+      : incoming.data;
+  return {
+    ...existing,
+    ...incoming,
+    data,
+    // Keep UI-only state that the server doesn't know about.
+    selected: existing.selected,
+    dragging: existing.dragging,
+    measured: existing.measured,
+    // Don't let a server snapshot yank a node out from under an active drag.
+    position: existing.dragging ? existing.position : incoming.position,
+  } as BoardNode;
 }
 
 /** Server row -> React Flow node (id comes from the row's id). */
@@ -175,18 +213,16 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     const prev = sameBoard ? new Map(get().nodes.map((n) => [n.id, n])) : null;
     const nodes = incoming.map((n) => {
       const old = prev?.get(n.id);
-      if (!old) return n;
-      return {
-        ...old,
-        ...n,
-        // Keep UI-only state that the server doesn't know about.
-        selected: old.selected,
-        dragging: old.dragging,
-        measured: old.measured,
-        // Don't let a server snapshot yank a node out from under an active drag.
-        position: old.dragging ? old.position : n.position,
-      } as BoardNode;
+      return old ? mergePreservingLocalState(old, n) : n;
     });
+    if (prev) {
+      const incomingIds = new Set(incoming.map((n) => n.id));
+      for (const [id, old] of prev) {
+        if (!incomingIds.has(id)) revokeLocalNodeMedia(old);
+      }
+    } else {
+      for (const node of get().nodes) revokeLocalNodeMedia(node);
+    }
     const pendingNodes = get().pendingNodes.filter(
       (pending) => pending.data.boardId === boardId,
     );
@@ -257,34 +293,36 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       "src" in node.data &&
       node.data.src === pending.data.preview.src;
     if (!handedOff) revokePendingPreview(pending);
+    const promotedNode = {
+      ...node,
+      ...(pending.selected !== undefined ? { selected: pending.selected } : {}),
+      ...(pending.dragging !== undefined ? { dragging: pending.dragging } : {}),
+      ...(pending.measured !== undefined ? { measured: pending.measured } : {}),
+    } as BoardNode;
     const existingIndex = get().nodes.findIndex(
       (candidate) => candidate.id === node.id,
     );
     const nodes =
       existingIndex === -1
-        ? [...get().nodes, node]
+        ? [...get().nodes, promotedNode]
         : get().nodes.map((candidate, index) =>
-            index === existingIndex ? { ...candidate, ...node } : candidate,
+            index === existingIndex
+              ? { ...candidate, ...promotedNode }
+              : candidate,
           );
     set({
       nodes,
       pendingNodes: get().pendingNodes.filter(
         (candidate) => candidate.id !== id,
       ),
+      selectedNode: soleSelected(nodes),
     });
     return true;
   },
   upsertRemoteNode: (incoming) => {
     const existing = get().nodes.find((node) => node.id === incoming.id);
     const next = existing
-      ? ({
-          ...existing,
-          ...incoming,
-          selected: existing.selected,
-          dragging: existing.dragging,
-          measured: existing.measured,
-          position: existing.dragging ? existing.position : incoming.position,
-        } as BoardNode)
+      ? mergePreservingLocalState(existing, incoming)
       : incoming;
     const nodes = existing
       ? get().nodes.map((node) => (node.id === incoming.id ? next : node))
@@ -296,6 +334,8 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     });
   },
   removeRemoteNode: (id) => {
+    const target = get().nodes.find((node) => node.id === id);
+    if (target) revokeLocalNodeMedia(target);
     set({
       nodes: get().nodes.filter((node) => node.id !== id),
       selectedNode: get().selectedNode?.id === id ? null : get().selectedNode,
