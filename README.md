@@ -25,12 +25,17 @@ You'll need these environment variables:
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | Postgres connection string |
+| `DATABASE_URL` | Runtime Postgres URL (use the pooled endpoint on Neon) |
+| `DATABASE_URL_UNPOOLED` | Direct Postgres URL for Drizzle Kit, required when the runtime URL is pooled |
 | `BETTER_AUTH_SECRET` | Auth session signing secret |
 | `SITE_URL` | App base URL |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob access token |
 | `GEMINI_API_KEY` | Server-side Gemini API key for Gemini Embedding 2 text and image embeddings |
 | `REDIS_URL` | Native `rediss://` connection used for realtime pub/sub and presence |
+
+For an existing Aurora database, follow the [Neon cutover guide](docs/neon.md)
+before running migrations. Oat keeps Drizzle's node-postgres pool for interactive
+transactions. Environments without either URL continue to use Aurora IAM.
 
 ## Realtime development
 
