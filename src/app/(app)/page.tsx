@@ -5,7 +5,10 @@ import { HomeSearch } from "@/components/home-search";
 import { NewBoardButton } from "@/components/new-board-button";
 import { UserMenu } from "@/components/user-menu";
 
-export const instant = true;
+// Reuse the signed-in grid on ordinary links back from a board. Keep this
+// local to the index so detail navigations still check access on the server.
+// Next disallows combining this option with the instant validation export.
+export const unstable_dynamicStaleTime = 60;
 
 export default function BoardsPage() {
   return (
