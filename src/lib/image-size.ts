@@ -28,10 +28,7 @@ function validDimensions(
   return { width, height };
 }
 
-export function cacheImageDimensions(
-  src: string,
-  dims: ImageDimensions,
-): void {
+export function cacheImageDimensions(src: string, dims: ImageDimensions): void {
   const valid = validDimensions(dims.width, dims.height);
   if (!src || !valid) return;
   if (dimensionsCache.has(src)) dimensionsCache.delete(src);
