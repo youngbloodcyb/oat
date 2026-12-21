@@ -140,6 +140,7 @@ export async function createBoard(name: string): Promise<string> {
   const user = await requireUser();
   const id = crypto.randomUUID();
   await db.insert(boards).values({ id, userId: user.id, name });
+  revalidatePath("/");
   return id;
 }
 
@@ -154,6 +155,8 @@ export async function updateBoard(
     .set(patch)
     .where(and(eq(boards.id, boardId), eq(boards.userId, user.id)));
   if (result.rowCount === 0) throw new Error("Board not found");
+  revalidatePath("/");
+  revalidatePath(`/${boardId}`);
   await publishDurableBoardEvent({
     type: "board.updated",
     boardId,

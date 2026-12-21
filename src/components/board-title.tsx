@@ -1,7 +1,6 @@
 "use client";
 
 import { PencilSimpleIcon } from "@phosphor-icons/react";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -21,7 +20,6 @@ export function BoardTitle({
   name: string;
   editable: boolean;
 }) {
-  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(name);
   const [saving, startTransition] = useTransition();
@@ -57,7 +55,6 @@ export function BoardTitle({
     startTransition(async () => {
       try {
         await updateBoard(boardId, { name: trimmed }, getRealtimeClientId());
-        router.refresh();
       } catch (error) {
         setValue(name);
         toast.error(messageFrom(error));

@@ -272,6 +272,7 @@ describe("createBoard", () => {
     const query = chainable(undefined);
     db.insert.mockReturnValue(query);
     const id = await createBoard("My board");
+    expect(revalidatePath).toHaveBeenCalledWith("/");
     expect(id).toBeTypeOf("string");
     expect(query.values).toHaveBeenCalledWith(
       expect.objectContaining({ userId: USER_A.id, name: "My board" }),
@@ -292,11 +293,13 @@ describe("updateBoard", () => {
     return whereChain;
   }
 
-  it("updates an owned board without throwing", async () => {
+  it("refreshes the list and detail after an owner renames a board", async () => {
     setupUpdate(1);
     await expect(
       updateBoard("board-a", { name: "Updated" }),
     ).resolves.toBeUndefined();
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(revalidatePath).toHaveBeenCalledWith("/board-a");
   });
 
   it("throws when the board is not found or not owned", async () => {
@@ -304,6 +307,7 @@ describe("updateBoard", () => {
     await expect(updateBoard("board-b", { name: "Updated" })).rejects.toThrow(
       "Board not found",
     );
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("requires an authenticated session", async () => {
