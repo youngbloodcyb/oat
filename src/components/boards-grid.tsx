@@ -33,7 +33,9 @@ export async function BoardsGrid() {
   }
 
   return (
-    <ul className={gridClassName}>
+    <ul
+      className={`${gridClassName} motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-300`}
+    >
       {boards.map((b) => (
         <li key={b.id} className="relative">
           <Link
