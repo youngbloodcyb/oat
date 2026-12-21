@@ -39,7 +39,20 @@ export function detectFromText(
   return { kind: "text", text };
 }
 
+function isUntypedGif(file: File) {
+  return (
+    (!file.type || file.type === "application/octet-stream") &&
+    /\.gif$/i.test(file.name)
+  );
+}
+
 export function detectFromFile(file: File): NodeDraft | null {
+  if (isUntypedGif(file)) {
+    file = new File([file], file.name, {
+      type: "image/gif",
+      lastModified: file.lastModified,
+    });
+  }
   if (file.type.startsWith("image/")) {
     return { kind: "image", file, alt: file.name };
   }
@@ -53,4 +66,31 @@ export function isEditableTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return true;
   return el.isContentEditable;
+}
+
+// Browsers may supply a still PNG alongside the original GIF or its source URL.
+export function detectGifSource(data: DataTransfer, files: File[]) {
+  const original = files.find(
+    (file) => file.type === "image/gif" || isUntypedGif(file),
+  );
+  if (original) return detectFromFile(original);
+
+  const sources = [data.getData("text/uri-list"), data.getData("text/plain")];
+  const html = data.getData("text/html");
+  if (html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const images = template.content.querySelectorAll("img");
+    if (images.length === 1 && !template.content.textContent?.trim()) {
+      const src = images[0].getAttribute("src");
+      if (src) sources.unshift(src);
+    }
+  }
+  for (const source of sources) {
+    const value = source.trim();
+    if (!/\.gif(?:[?#]|$)/i.test(value) || /[\r\n]/.test(value)) continue;
+    const draft = detectFromText(value);
+    if (draft.kind === "image") return draft;
+  }
+  return null;
 }
