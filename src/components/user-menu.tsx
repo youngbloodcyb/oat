@@ -7,7 +7,6 @@ import {
   SignOutIcon,
   SunIcon,
 } from "@phosphor-icons/react";
-import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   DropdownMenu,
@@ -22,13 +21,13 @@ import { cn } from "@/lib/utils";
 
 /** The signed-in user's avatar, opening theme, settings, and sign out. */
 export function UserMenu() {
-  const router = useRouter();
   const { data: session } = authClient.useSession();
   const user = session?.user;
 
   const onSignOut = async () => {
     await authClient.signOut();
-    router.push("/login");
+    // Discard the signed-in router cache along with the session.
+    window.location.replace("/login");
   };
 
   return (

@@ -97,7 +97,7 @@ export function useBoardRealtime({
           router.refresh();
         } else if (event.type === "board.deleted") {
           revokedRef.current = true;
-          router.push("/");
+          window.location.replace("/");
         }
       }
       lastVersionRef.current = Math.max(lastVersionRef.current, event.version);
@@ -225,7 +225,7 @@ export function useBoardRealtime({
           if (event.role === null) {
             revokedRef.current = true;
             socket.close(1008, "Board access removed");
-            router.push("/");
+            window.location.replace("/");
           } else {
             router.refresh();
           }

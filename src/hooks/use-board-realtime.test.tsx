@@ -16,15 +16,15 @@ vi.mock("@/lib/realtime-client-id", () => ({
 
 import { useBoardRealtime } from "./use-board-realtime";
 
-class FakeWebSocket {
+class FakeWebSocket extends EventTarget {
   static OPEN = 1;
   static instances: FakeWebSocket[] = [];
   readyState = 0;
   closed = false;
   constructor(public url: string) {
+    super();
     FakeWebSocket.instances.push(this);
   }
-  addEventListener() {}
   send() {}
   close() {
     this.closed = true;
@@ -71,6 +71,23 @@ describe("useBoardRealtime", () => {
     );
     expect(openSockets()).toHaveLength(1);
     expect(openSockets()[0].url).toContain("boardId=b1");
+  });
+
+  it.each([
+    { type: "access.changed", role: null },
+    { type: "board.deleted", version: 1 },
+  ])("bypasses the cached grid on $type", (event) => {
+    const replace = vi.fn();
+    vi.stubGlobal("location", { ...window.location, replace });
+    renderHook(() =>
+      useBoardRealtime({ boardId: "b1", enabled: true, canEdit: true }),
+    );
+    act(() => {
+      openSockets()[0].dispatchEvent(
+        new MessageEvent("message", { data: JSON.stringify(event) }),
+      );
+    });
+    expect(replace).toHaveBeenCalledWith("/");
   });
 
   it("keeps the socket through a brief tab switch", () => {

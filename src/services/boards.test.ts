@@ -33,20 +33,18 @@ vi.mock("@/services/board-access", () => ({
   findBoardAccess: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({
-  db: {
-    select: vi.fn(),
-    insert: vi.fn(),
-    update: vi.fn(),
-    delete: vi.fn(),
-    transaction: vi.fn(),
-  },
+const db = vi.hoisted(() => ({
+  select: vi.fn(),
+  insert: vi.fn(),
+  update: vi.fn(),
+  delete: vi.fn(),
+  transaction: vi.fn(),
 }));
+vi.mock("@/db", () => ({ db }));
 
 import { workflowCleanUpBoard } from "@workflows/board-cleanup";
 import { revalidatePath } from "next/cache";
 import { start } from "workflow/api";
-import { db as _db } from "@/db";
 import { requireUser } from "@/lib/auth-server";
 import { findBoardAccess } from "@/services/board-access";
 import {
@@ -58,23 +56,23 @@ import {
   updateBoard,
 } from "./boards";
 
-const db = _db as any;
 const mockRequireUser = vi.mocked(requireUser);
 const mockStart = vi.mocked(start);
 const mockFindBoardAccess = vi.mocked(findBoardAccess);
 
 function chainable(value: unknown) {
-  const p = Promise.resolve(value) as any;
-  p.from = vi.fn().mockReturnThis();
-  p.innerJoin = vi.fn().mockReturnThis();
-  p.leftJoin = vi.fn().mockReturnThis();
-  p.where = vi.fn().mockReturnThis();
-  p.orderBy = vi.fn().mockReturnThis();
-  p.limit = vi.fn().mockReturnThis();
-  p.for = vi.fn().mockReturnThis();
-  p.values = vi.fn().mockReturnThis();
-  p.set = vi.fn().mockReturnThis();
-  return p;
+  return Object.assign(Promise.resolve(value), {
+    as: vi.fn(),
+    from: vi.fn().mockReturnThis(),
+    innerJoin: vi.fn().mockReturnThis(),
+    leftJoin: vi.fn().mockReturnThis(),
+    where: vi.fn().mockReturnThis(),
+    orderBy: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    for: vi.fn().mockReturnThis(),
+    values: vi.fn().mockReturnThis(),
+    set: vi.fn().mockReturnThis(),
+  });
 }
 
 const USER_A = {
@@ -163,7 +161,7 @@ describe("listBoardPreviews", () => {
   // The ranked subquery, which the outer query selects from.
   function subquery() {
     const sub = chainable([]);
-    sub.as = vi.fn().mockReturnValue({ rank: {}, zIndex: {}, createdAt: {} });
+    sub.as.mockReturnValue({ rank: {}, zIndex: {}, createdAt: {} });
     return sub;
   }
 
@@ -272,6 +270,7 @@ describe("createBoard", () => {
     const query = chainable(undefined);
     db.insert.mockReturnValue(query);
     const id = await createBoard("My board");
+    expect(revalidatePath).toHaveBeenCalledWith("/");
     expect(id).toBeTypeOf("string");
     expect(query.values).toHaveBeenCalledWith(
       expect.objectContaining({ userId: USER_A.id, name: "My board" }),
@@ -292,11 +291,13 @@ describe("updateBoard", () => {
     return whereChain;
   }
 
-  it("updates an owned board without throwing", async () => {
+  it("refreshes the list and detail after an owner renames a board", async () => {
     setupUpdate(1);
     await expect(
       updateBoard("board-a", { name: "Updated" }),
     ).resolves.toBeUndefined();
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(revalidatePath).toHaveBeenCalledWith("/board-a");
   });
 
   it("throws when the board is not found or not owned", async () => {
@@ -304,6 +305,7 @@ describe("updateBoard", () => {
     await expect(updateBoard("board-b", { name: "Updated" })).rejects.toThrow(
       "Board not found",
     );
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("requires an authenticated session", async () => {
