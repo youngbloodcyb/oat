@@ -34,6 +34,11 @@ vi.mock("@/services/nodes", () => ({
 
 import { useBoardActions } from "@/hooks/use-board-actions";
 import { detectFromText } from "@/lib/board-utils";
+import {
+  cacheImageDimensions,
+  clearImageDimensionsCache,
+  getCachedImageDimensions,
+} from "@/lib/image-size";
 import { useBoardStore } from "@/lib/store";
 import { MAX_UPLOAD_SIZE_BYTES } from "@/lib/upload-policy";
 
@@ -49,6 +54,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearImageDimensionsCache();
   useBoardStore.setState({
     nodes: [],
     pendingNodes: [],
@@ -60,6 +66,7 @@ beforeEach(() => {
   mocks.extractPdfMarkdown.mockResolvedValue(null);
   mocks.removeNode.mockResolvedValue(undefined);
   mocks.updateNode.mockResolvedValue(undefined);
+  mocks.patchImageNode.mockResolvedValue(undefined);
 });
 
 describe("addDraft optimistic nodes", () => {
@@ -106,9 +113,122 @@ describe("addDraft optimistic nodes", () => {
     expect(mocks.createNode).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "image",
-        data: { kind: "image", url, alt: "loop.GIF" },
+        data: { kind: "image", url, alt: "loop.GIF", fit: "contain" },
       }),
     );
+  });
+
+  it("defaults uploaded images to fit mode sized to their natural aspect ratio", async () => {
+    const close = vi.fn();
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn().mockResolvedValue({ width: 800, height: 1200, close }),
+    );
+    const decoded = deferred<void>();
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        decode = () => decoded.promise;
+      },
+    );
+    mocks.upload.mockResolvedValue({ pathname: "user-a/board-a/portrait.png" });
+    mocks.createNode.mockResolvedValue("portrait-real");
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:portrait-preview");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const { result } = renderHook(() => useBoardActions("board-a"));
+    const file = new File(["img"], "portrait.png", { type: "image/png" });
+
+    act(() => {
+      result.current.addDraft(
+        { kind: "image", file, alt: file.name },
+        { x: 10, y: 20 },
+      );
+    });
+
+    await waitFor(() => expect(mocks.createNode).toHaveBeenCalledOnce());
+    expect(mocks.createNode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "image",
+        style: { width: 160, height: 240 },
+        data: {
+          kind: "image",
+          objectKey: "user-a/board-a/portrait.png",
+          alt: "portrait.png",
+          fit: "contain",
+        },
+      }),
+    );
+    await waitFor(() => {
+      expect(useBoardStore.getState().nodes[0]).toMatchObject({
+        id: "portrait-real",
+        style: { width: 160, height: 240 },
+        data: { fit: "contain" },
+      });
+    });
+
+    await act(async () => decoded.resolve());
+    expect(getCachedImageDimensions("/api/files/portrait-real")).toEqual({
+      width: 800,
+      height: 1200,
+    });
+    expect(close).toHaveBeenCalledOnce();
+
+    vi.unstubAllGlobals();
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
+
+  it("fits a URL-backed GIF after promotion when dimensions resolve late", async () => {
+    const url = "https://example.test/wide.gif";
+    let triggerLoad: (() => void) | null = null;
+    vi.stubGlobal(
+      "Image",
+      class {
+        naturalWidth = 480;
+        naturalHeight = 270;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_value: string) {
+          triggerLoad = () => this.onload?.();
+        }
+      },
+    );
+    mocks.createNode.mockResolvedValue("gif-wide");
+    const { result } = renderHook(() => useBoardActions("board-a"));
+
+    act(() => result.current.addDraft(detectFromText(url), { x: 0, y: 0 }));
+
+    await waitFor(() => {
+      expect(useBoardStore.getState().nodes[0]?.id).toBe("gif-wide");
+    });
+    expect(useBoardStore.getState().nodes[0]?.style).toEqual({
+      width: 240,
+      height: 240,
+    });
+
+    await act(async () => {
+      triggerLoad?.();
+    });
+
+    await waitFor(() => {
+      expect(useBoardStore.getState().nodes[0]?.style).toEqual({
+        width: 240,
+        height: 135,
+      });
+    });
+    expect(mocks.updateNode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodeId: "gif-wide",
+        style: { width: 240, height: 135 },
+      }),
+    );
+
+    vi.unstubAllGlobals();
   });
 
   it("uses a blob preview and reports file upload progress", async () => {
@@ -625,5 +745,259 @@ describe("replaceImage", () => {
 
     createObjectURL.mockRestore();
     revokeObjectURL.mockRestore();
+  });
+
+  it("resizes a Fit-mode node to match the cropped image aspect ratio", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(5678);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      blob: async () => new Blob(["cropped"], { type: "image/png" }),
+    } as Response);
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:wide-crop");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const close = vi.fn();
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn().mockResolvedValue({ width: 600, height: 300, close }),
+    );
+    const decoded = deferred<void>();
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        decode = () => decoded.promise;
+      },
+    );
+    mocks.upload.mockResolvedValue({
+      pathname: "user-a/board-a/wide-crop.png",
+    });
+    useBoardStore.setState({
+      nodes: [
+        {
+          id: "image-1",
+          type: "image",
+          position: { x: 140, y: 100 },
+          style: { width: 160, height: 240 },
+          data: {
+            kind: "image",
+            src: "/api/files/image-1",
+            alt: "Photo",
+            fit: "contain",
+          },
+        },
+      ],
+    });
+    const { result } = renderHook(() => useBoardActions("board-a"));
+
+    await act(async () => {
+      await result.current.replaceImage(
+        "image-1",
+        "data:image/png;base64,wide-crop",
+      );
+    });
+
+    // Portrait 160x240 centered at (220, 220) cropped to 2:1 -> 240x120 at (100, 160).
+    expect(useBoardStore.getState().nodes[0]).toMatchObject({
+      position: { x: 100, y: 160 },
+      style: { width: 240, height: 120 },
+    });
+    expect(mocks.patchImageNode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodeId: "image-1",
+        objectKey: "user-a/board-a/wide-crop.png",
+        style: { width: 240, height: 120 },
+        position: { x: 100, y: 160 },
+      }),
+    );
+
+    vi.unstubAllGlobals();
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
+
+  it("keeps a Fill-mode node square when cropped", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      blob: async () => new Blob(["cropped"], { type: "image/png" }),
+    } as Response);
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:fill-crop");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn().mockResolvedValue({ width: 600, height: 300, close: vi.fn() }),
+    );
+    const decoded = deferred<void>();
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        decode = () => decoded.promise;
+      },
+    );
+    mocks.upload.mockResolvedValue({
+      pathname: "user-a/board-a/fill-crop.png",
+    });
+    useBoardStore.setState({
+      nodes: [
+        {
+          id: "image-1",
+          type: "image",
+          position: { x: 100, y: 100 },
+          style: { width: 240, height: 240 },
+          data: {
+            kind: "image",
+            src: "/api/files/image-1",
+            alt: "Photo",
+            fit: "cover",
+          },
+        },
+      ],
+    });
+    const { result } = renderHook(() => useBoardActions("board-a"));
+
+    await act(async () => {
+      await result.current.replaceImage(
+        "image-1",
+        "data:image/png;base64,fill-crop",
+      );
+    });
+
+    expect(useBoardStore.getState().nodes[0]).toMatchObject({
+      position: { x: 100, y: 100 },
+      style: { width: 240, height: 240 },
+    });
+    expect(mocks.patchImageNode).toHaveBeenCalledWith(
+      expect.not.objectContaining({ style: expect.anything() }),
+    );
+
+    vi.unstubAllGlobals();
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
+});
+
+describe("setImageFit", () => {
+  it("switches a fitted image to a square on Fill and back to its aspect ratio on Fit", () => {
+    cacheImageDimensions("/api/files/image-1", { width: 800, height: 1200 });
+    useBoardStore.setState({
+      nodes: [
+        {
+          id: "image-1",
+          type: "image",
+          position: { x: 140, y: 100 },
+          style: { width: 160, height: 240 },
+          selected: true,
+          data: {
+            kind: "image",
+            src: "/api/files/image-1",
+            alt: "Portrait",
+            fit: "contain",
+          },
+        },
+      ],
+    });
+    const { result } = renderHook(() => useBoardActions("board-a"));
+
+    act(() => result.current.setImageFit("image-1", "cover"));
+
+    expect(useBoardStore.getState().nodes[0]).toMatchObject({
+      position: { x: 100, y: 100 },
+      width: 240,
+      height: 240,
+      style: { width: 240, height: 240 },
+      data: { fit: "cover" },
+    });
+    expect(mocks.patchImageNode).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        nodeId: "image-1",
+        fit: "cover",
+        style: { width: 240, height: 240 },
+        position: { x: 100, y: 100 },
+      }),
+    );
+
+    act(() => result.current.setImageFit("image-1", "contain"));
+
+    expect(useBoardStore.getState().nodes[0]).toMatchObject({
+      position: { x: 140, y: 100 },
+      width: 160,
+      height: 240,
+      style: { width: 160, height: 240 },
+      data: { fit: "contain" },
+    });
+    expect(mocks.patchImageNode).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        nodeId: "image-1",
+        fit: "contain",
+        style: { width: 160, height: 240 },
+        position: { x: 140, y: 100 },
+      }),
+    );
+  });
+
+  it("measures natural dimensions on cache miss and ignores stale async results", async () => {
+    let triggerLoad: (() => void) | null = null;
+    vi.stubGlobal(
+      "Image",
+      class {
+        naturalWidth = 1200;
+        naturalHeight = 800;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_value: string) {
+          triggerLoad = () => this.onload?.();
+        }
+      },
+    );
+    useBoardStore.setState({
+      nodes: [
+        {
+          id: "image-1",
+          type: "image",
+          position: { x: 100, y: 100 },
+          style: { width: 240, height: 240 },
+          data: {
+            kind: "image",
+            src: "/api/files/image-1",
+            alt: "Landscape",
+            fit: "cover",
+          },
+        },
+      ],
+    });
+    const { result } = renderHook(() => useBoardActions("board-a"));
+
+    act(() => result.current.setImageFit("image-1", "contain"));
+    expect(useBoardStore.getState().nodes[0]?.data).toMatchObject({
+      fit: "contain",
+    });
+
+    // User switches back to Fill before the image measurement finishes.
+    act(() => result.current.setImageFit("image-1", "cover"));
+    await act(async () => {
+      triggerLoad?.();
+    });
+
+    expect(useBoardStore.getState().nodes[0]).toMatchObject({
+      position: { x: 100, y: 100 },
+      style: { width: 240, height: 240 },
+      data: { fit: "cover" },
+    });
+
+    // Switching to Fit now uses the cached measurement immediately.
+    act(() => result.current.setImageFit("image-1", "contain"));
+    expect(useBoardStore.getState().nodes[0]).toMatchObject({
+      position: { x: 100, y: 140 },
+      style: { width: 240, height: 160 },
+      data: { fit: "contain" },
+    });
+
+    vi.unstubAllGlobals();
   });
 });

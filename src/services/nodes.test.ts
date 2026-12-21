@@ -577,6 +577,49 @@ describe("patchImageNode", () => {
     expect(mockStart).not.toHaveBeenCalled();
   });
 
+  it("persists and broadcasts style and position alongside image patches", async () => {
+    setupNodeLookup(
+      storedNode({
+        id: "img-1",
+        type: "image",
+        positionX: 100,
+        positionY: 100,
+        width: 240,
+        height: 240,
+        data: { kind: "image", objectKey: "board-a/user-a/img1", alt: "a" },
+      }),
+    );
+    setupUpdate(1);
+    await patchImageNode({
+      nodeId: "img-1",
+      fit: "contain",
+      style: { width: 160, height: 240 },
+      position: { x: 140, y: 100 },
+      realtimeSourceId: "client-1",
+    });
+    const setCall = (db.update as any).mock.results[0].value.set.mock
+      .calls[0][0];
+    expect(setCall).toMatchObject({
+      width: 160,
+      height: 240,
+      positionX: 140,
+      positionY: 100,
+    });
+    expect(setCall.data.fit).toBe("contain");
+    expect(mockPublishDurableBoardEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "node.updated",
+        sourceId: "client-1",
+        node: expect.objectContaining({
+          id: "img-1",
+          position: { x: 140, y: 100 },
+          style: { width: 160, height: 240 },
+          data: expect.objectContaining({ fit: "contain" }),
+        }),
+      }),
+    );
+  });
+
   it("replaces the backing object and deletes the old blob", async () => {
     setupNodeLookup(
       storedNode({
