@@ -62,6 +62,7 @@ const mockFindBoardAccess = vi.mocked(findBoardAccess);
 
 function chainable(value: unknown) {
   return Object.assign(Promise.resolve(value), {
+    as: vi.fn(),
     from: vi.fn().mockReturnThis(),
     innerJoin: vi.fn().mockReturnThis(),
     leftJoin: vi.fn().mockReturnThis(),
@@ -160,7 +161,7 @@ describe("listBoardPreviews", () => {
   // The ranked subquery, which the outer query selects from.
   function subquery() {
     const sub = chainable([]);
-    sub.as = vi.fn().mockReturnValue({ rank: {}, zIndex: {}, createdAt: {} });
+    sub.as.mockReturnValue({ rank: {}, zIndex: {}, createdAt: {} });
     return sub;
   }
 
