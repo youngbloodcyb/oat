@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, type Resolver, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -38,7 +37,6 @@ function AuthFormInner({
   onToggle: () => void;
 }) {
   const isSignUp = mode === "signup";
-  const router = useRouter();
   const form = useForm<FormValues>({
     resolver: zodResolver(
       isSignUp ? signUpSchema : signInSchema,
@@ -64,8 +62,8 @@ function AuthFormInner({
       return;
     }
     toast.success(isSignUp ? "Account created" : "Welcome back");
-    router.push("/");
-    router.refresh();
+    // Start a fresh router cache for the new session.
+    window.location.replace("/");
   };
 
   return (
