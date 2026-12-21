@@ -41,7 +41,7 @@ function pendingPreview(draft: NodeDraft): PendingNodePreview {
     case "image":
       return {
         kind: "image",
-        src: URL.createObjectURL(draft.file),
+        src: "file" in draft ? URL.createObjectURL(draft.file) : draft.url,
         alt: draft.alt,
       };
     case "pdf":
@@ -187,6 +187,7 @@ export function useBoardActions(boardId: string) {
         case "text":
           return { kind: "text", text: draft.text };
         case "image":
+          if ("url" in draft) return draft;
           return {
             kind: "image",
             objectKey: await uploadFile(draft.file, onProgress),
@@ -279,7 +280,9 @@ export function useBoardActions(boardId: string) {
         // Keep showing the pasted image's local copy so the node doesn't
         // re-download what the browser already has; swap once it's cached.
         const localSrc =
-          clientData.kind === "image" && latest?.data.preview.kind === "image"
+          fileBacked &&
+          clientData.kind === "image" &&
+          latest?.data.preview.kind === "image"
             ? latest.data.preview.src
             : null;
         const promoted = useBoardStore

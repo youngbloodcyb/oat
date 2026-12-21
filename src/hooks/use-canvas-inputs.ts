@@ -4,6 +4,7 @@ import { useBoardActions } from "@/hooks/use-board-actions";
 import {
   detectFromFile,
   detectFromText,
+  detectGifSource,
   isEditableTarget,
 } from "@/lib/board-utils";
 
@@ -27,16 +28,13 @@ export function useCanvasInputs(boardId: string, enabled = true) {
       const data = e.clipboardData;
       if (!data) return;
 
-      for (const item of data.items) {
-        if (item.kind !== "file") continue;
-        const file = item.getAsFile();
-        if (!file) continue;
-        const draft = detectFromFile(file);
-        if (draft) {
-          e.preventDefault();
-          addDraft(draft, viewportCenter());
-          return;
-        }
+      const files = Array.from(data.files);
+      const media =
+        detectGifSource(data, files) ?? files.map(detectFromFile).find(Boolean);
+      if (media) {
+        e.preventDefault();
+        addDraft(media, viewportCenter());
+        return;
       }
 
       const text = data.getData("text/plain");
@@ -66,19 +64,27 @@ export function useCanvasInputs(boardId: string, enabled = true) {
       e.preventDefault();
       const position = screenToFlowPosition({ x: e.clientX, y: e.clientY });
 
-      for (const file of Array.from(e.dataTransfer.files)) {
+      const files = Array.from(e.dataTransfer.files);
+      const uris = e.dataTransfer
+        .getData("text/uri-list")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("#"));
+      // A single web image can arrive as both a file and a URI.
+      if (files.length <= 1 && uris.length <= 1) {
+        const gif = detectGifSource(e.dataTransfer, files);
+        if (gif) {
+          addDraft(gif, position);
+          return;
+        }
+      }
+      for (const file of files) {
         const draft = detectFromFile(file);
         if (draft) addDraft(draft, position);
       }
 
-      const uriList = e.dataTransfer.getData("text/uri-list");
-      if (uriList) {
-        for (const line of uriList.split("\n")) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith("#")) continue;
-          const draft = detectFromText(trimmed);
-          if (draft) addDraft(draft, position);
-        }
+      for (const uri of uris) {
+        addDraft(detectFromText(uri), position);
       }
     },
     [addDraft, enabled, screenToFlowPosition],

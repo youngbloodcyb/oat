@@ -33,6 +33,7 @@ vi.mock("@/services/nodes", () => ({
 }));
 
 import { useBoardActions } from "@/hooks/use-board-actions";
+import { detectFromText } from "@/lib/board-utils";
 import { useBoardStore } from "@/lib/store";
 import { MAX_UPLOAD_SIZE_BYTES } from "@/lib/upload-policy";
 
@@ -86,6 +87,28 @@ describe("addDraft optimistic nodes", () => {
       expect(useBoardStore.getState().pendingNodes).toEqual([]);
       expect(useBoardStore.getState().nodes[0]?.id).toBe("node-real");
     });
+  });
+
+  it("keeps the direct GIF source through preview and persistence", async () => {
+    const url = "https://example.test/loop.GIF?v=2#original";
+    mocks.createNode.mockResolvedValue("gif-node");
+    const { result } = renderHook(() => useBoardActions("board-a"));
+    act(() => result.current.addDraft(detectFromText(url), { x: 0, y: 0 }));
+
+    const preview = { kind: "image", src: url, alt: "loop.GIF" };
+    expect(useBoardStore.getState().pendingNodes[0]?.data.preview).toEqual(
+      preview,
+    );
+    await waitFor(() =>
+      expect(useBoardStore.getState().nodes[0]?.data).toMatchObject(preview),
+    );
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.createNode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "image",
+        data: { kind: "image", url, alt: "loop.GIF" },
+      }),
+    );
   });
 
   it("uses a blob preview and reports file upload progress", async () => {
