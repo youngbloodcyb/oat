@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { detectFromFile, detectFromText, detectGifSource } from "./board-utils";
 
-function transfer(values: Record<string, string>) {
+function transfer(values: Record<string, string | undefined>) {
   return { getData: (type: string) => values[type] ?? "" } as DataTransfer;
 }
 
