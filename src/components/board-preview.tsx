@@ -26,7 +26,9 @@ export function BoardPreview({ nodes }: { nodes: BoardPreviewNode[] }) {
     <svg
       viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
       preserveAspectRatio="xMidYMid meet"
-      className="size-full"
+      // Blur-fades in once rendered, so the preview doesn't pop in starkly
+      // when the boards grid streams in.
+      className="size-full animate-node-enter"
       aria-hidden="true"
     >
       {nodes.map((node) => (

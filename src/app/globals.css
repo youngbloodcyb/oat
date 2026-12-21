@@ -141,8 +141,9 @@
   cursor: default;
 }
 
-/* Staggered entrance for nodes on the board's initial load: fade + blur-in.
-   See node-entrance.tsx for the stagger. */
+/* Entrance fade + blur-in: for nodes on the board's initial load (see
+   node-entrance.tsx for the stagger), and for board previews on the home page
+   (board-preview.tsx). */
 @keyframes node-enter {
   0% {
     opacity: 0;
