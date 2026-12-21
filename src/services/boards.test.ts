@@ -33,20 +33,18 @@ vi.mock("@/services/board-access", () => ({
   findBoardAccess: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({
-  db: {
-    select: vi.fn(),
-    insert: vi.fn(),
-    update: vi.fn(),
-    delete: vi.fn(),
-    transaction: vi.fn(),
-  },
+const db = vi.hoisted(() => ({
+  select: vi.fn(),
+  insert: vi.fn(),
+  update: vi.fn(),
+  delete: vi.fn(),
+  transaction: vi.fn(),
 }));
+vi.mock("@/db", () => ({ db }));
 
 import { workflowCleanUpBoard } from "@workflows/board-cleanup";
 import { revalidatePath } from "next/cache";
 import { start } from "workflow/api";
-import { db as _db } from "@/db";
 import { requireUser } from "@/lib/auth-server";
 import { findBoardAccess } from "@/services/board-access";
 import {
@@ -58,23 +56,22 @@ import {
   updateBoard,
 } from "./boards";
 
-const db = _db as any;
 const mockRequireUser = vi.mocked(requireUser);
 const mockStart = vi.mocked(start);
 const mockFindBoardAccess = vi.mocked(findBoardAccess);
 
 function chainable(value: unknown) {
-  const p = Promise.resolve(value) as any;
-  p.from = vi.fn().mockReturnThis();
-  p.innerJoin = vi.fn().mockReturnThis();
-  p.leftJoin = vi.fn().mockReturnThis();
-  p.where = vi.fn().mockReturnThis();
-  p.orderBy = vi.fn().mockReturnThis();
-  p.limit = vi.fn().mockReturnThis();
-  p.for = vi.fn().mockReturnThis();
-  p.values = vi.fn().mockReturnThis();
-  p.set = vi.fn().mockReturnThis();
-  return p;
+  return Object.assign(Promise.resolve(value), {
+    from: vi.fn().mockReturnThis(),
+    innerJoin: vi.fn().mockReturnThis(),
+    leftJoin: vi.fn().mockReturnThis(),
+    where: vi.fn().mockReturnThis(),
+    orderBy: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    for: vi.fn().mockReturnThis(),
+    values: vi.fn().mockReturnThis(),
+    set: vi.fn().mockReturnThis(),
+  });
 }
 
 const USER_A = {
