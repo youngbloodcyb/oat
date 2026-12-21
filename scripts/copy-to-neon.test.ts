@@ -62,6 +62,7 @@ function transfer(
   const result = spawnSync("bun", ["scripts/migrate-aurora.ts", ...flags], {
     encoding: "utf8",
     env: {
+      NODE_ENV: "test",
       PATH: `${dir}:${process.env.PATH}`,
       TMPDIR: dir,
       PGHOSTADDR: "ignored",

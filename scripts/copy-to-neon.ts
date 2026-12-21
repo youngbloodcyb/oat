@@ -43,7 +43,7 @@ function connection(value: string | undefined, target: boolean, ca?: string) {
 
 function execute(env: Env, command: string, args: string[], input?: string) {
   const result = spawnSync(command, ["--no-password", ...args], {
-    env,
+    env: { NODE_ENV: process.env.NODE_ENV, ...env },
     input,
     encoding: "utf8",
   });
