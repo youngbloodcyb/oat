@@ -9,6 +9,7 @@ import {
 import type { NodeProps } from "@xyflow/react";
 import { NodeShell } from "@/components/nodes/node-shell";
 import { Button } from "@/components/ui/button";
+import { cacheImageDimensions, MIN_IMAGE_SIDE } from "@/lib/image-size";
 import type { PendingNode as PendingNodeType } from "@/lib/store";
 
 function Preview({ data }: { data: PendingNodeType["data"] }) {
@@ -21,7 +22,7 @@ function Preview({ data }: { data: PendingNodeType["data"] }) {
         <img
           src={preview.src}
           alt={preview.alt}
-          className="h-full w-full object-cover"
+          className="h-full w-full object-contain"
           draggable={false}
         />
       );
@@ -76,8 +77,8 @@ export function PendingNode({
       <NodeShell
         id={id}
         selected={selected}
-        minWidth={80}
-        minHeight={80}
+        minWidth={MIN_IMAGE_SIDE}
+        minHeight={MIN_IMAGE_SIDE}
         keepAspectRatio
       >
         <div className="relative h-full w-full bg-muted">
@@ -86,7 +87,16 @@ export function PendingNode({
             src={data.preview.src}
             alt={data.preview.alt}
             decoding="sync"
-            className="h-full w-full object-cover"
+            onLoad={(e) => {
+              const { naturalWidth, naturalHeight } = e.currentTarget;
+              if (naturalWidth > 0 && naturalHeight > 0) {
+                cacheImageDimensions(data.preview.src, {
+                  width: naturalWidth,
+                  height: naturalHeight,
+                });
+              }
+            }}
+            className="h-full w-full object-contain"
             draggable={false}
           />
         </div>

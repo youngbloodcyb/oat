@@ -15,18 +15,29 @@ vi.mock("@/components/board-permissions", () => ({
 
 import { ImageNode } from "@/components/nodes/image-node";
 import { PendingNode } from "@/components/nodes/pending-node";
+import {
+  clearImageDimensionsCache,
+  getCachedImageDimensions,
+} from "@/lib/image-size";
 import type {
   ImageNode as ImageNodeType,
   PendingNode as PendingNodeType,
 } from "@/lib/store";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearImageDimensionsCache();
+});
 
-function imageProps(src: string, alt = "Photo"): NodeProps<ImageNodeType> {
+function imageProps(
+  src: string,
+  alt = "Photo",
+  fit?: "cover" | "contain",
+): NodeProps<ImageNodeType> {
   return {
     id: "img-1",
     type: "image",
-    data: { kind: "image", src, alt },
+    data: { kind: "image", src, alt, fit },
     selected: false,
     dragging: false,
     zIndex: 1,
@@ -74,6 +85,7 @@ describe("PendingNode image rendering", () => {
     const img = screen.getByAltText("photo.png") as HTMLImageElement;
     expect(img.getAttribute("src")).toBe("blob:preview");
     expect(img.getAttribute("decoding")).toBe("sync");
+    expect(img.className).toContain("object-contain");
     expect(screen.getByTestId("resize-control")).toBeTruthy();
     expect(screen.queryByText(/Uploading/)).toBeNull();
     expect(screen.queryByText(/Saving/)).toBeNull();
@@ -155,5 +167,34 @@ describe("ImageNode blur and decoding", () => {
 
     rerender(<ImageNode {...imageProps("/api/files/img-2")} />);
     expect(img.style.filter).toBe("blur(16px)");
+  });
+
+  it("caches natural dimensions on load and applies the configured fit class", () => {
+    const { rerender } = render(
+      <ImageNode
+        {...imageProps("/api/files/img-fit", "Portrait", "contain")}
+      />,
+    );
+    const img = screen.getByAltText("Portrait") as HTMLImageElement;
+    expect(img.className).toContain("object-contain");
+
+    Object.defineProperty(img, "naturalWidth", {
+      value: 800,
+      configurable: true,
+    });
+    Object.defineProperty(img, "naturalHeight", {
+      value: 1200,
+      configurable: true,
+    });
+    fireEvent.load(img);
+    expect(getCachedImageDimensions("/api/files/img-fit")).toEqual({
+      width: 800,
+      height: 1200,
+    });
+
+    rerender(
+      <ImageNode {...imageProps("/api/files/img-fit", "Portrait", "cover")} />,
+    );
+    expect(img.className).toContain("object-cover");
   });
 });

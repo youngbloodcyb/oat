@@ -3,6 +3,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { useEffect, useRef, useState } from "react";
 import { NodeShell } from "@/components/nodes/node-shell";
+import { cacheImageDimensions, MIN_IMAGE_SIDE } from "@/lib/image-size";
 import type { ImageNode as ImageNodeType } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -35,8 +36,8 @@ export function ImageNode({ id, data, selected }: NodeProps<ImageNodeType>) {
     <NodeShell
       id={id}
       selected={selected}
-      minWidth={80}
-      minHeight={80}
+      minWidth={MIN_IMAGE_SIDE}
+      minHeight={MIN_IMAGE_SIDE}
       keepAspectRatio
     >
       <div className="relative h-full w-full bg-muted">
@@ -45,7 +46,16 @@ export function ImageNode({ id, data, selected }: NodeProps<ImageNodeType>) {
           src={data.src}
           alt={data.alt ?? ""}
           decoding={local ? "sync" : undefined}
-          onLoad={() => setLoaded(true)}
+          onLoad={(e) => {
+            setLoaded(true);
+            const { naturalWidth, naturalHeight } = e.currentTarget;
+            if (naturalWidth > 0 && naturalHeight > 0) {
+              cacheImageDimensions(data.src, {
+                width: naturalWidth,
+                height: naturalHeight,
+              });
+            }
+          }}
           // Tailwind's blur-* utilities compose through a CSS custom
           // property (--tw-blur) holding the whole `blur(Npx)` call, which
           // browsers don't interpolate — switching classes just snaps. Set

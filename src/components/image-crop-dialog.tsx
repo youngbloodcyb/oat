@@ -19,8 +19,8 @@ import { useBoardActions } from "@/hooks/use-board-actions";
 import { useBoardStore } from "@/lib/store";
 
 const FIT_OPTIONS = [
-  { value: "cover", label: "Fill" },
   { value: "contain", label: "Fit" },
+  { value: "cover", label: "Fill" },
 ] as const;
 
 export function ImageCropDialog({ boardId }: { boardId: string }) {
