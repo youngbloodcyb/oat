@@ -73,6 +73,7 @@ export function PendingNode({
   // frame as ImageNode with no loading chrome, so the upload feels instant and
   // promotion doesn't jump. Only failures surface UI (with Retry / Remove).
   if (data.preview.kind === "image" && !failed) {
+    const { src, alt } = data.preview;
     return (
       <NodeShell
         id={id}
@@ -84,13 +85,13 @@ export function PendingNode({
         <div className="relative h-full w-full bg-muted">
           {/* biome-ignore lint/performance/noImgElement: blob URLs cannot use the Next image optimizer */}
           <img
-            src={data.preview.src}
-            alt={data.preview.alt}
+            src={src}
+            alt={alt}
             decoding="sync"
             onLoad={(e) => {
               const { naturalWidth, naturalHeight } = e.currentTarget;
               if (naturalWidth > 0 && naturalHeight > 0) {
-                cacheImageDimensions(data.preview.src, {
+                cacheImageDimensions(src, {
                   width: naturalWidth,
                   height: naturalHeight,
                 });
