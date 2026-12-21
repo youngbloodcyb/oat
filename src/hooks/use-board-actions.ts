@@ -7,6 +7,15 @@ import { authClient } from "@/lib/auth-client";
 import { objectKeyFor } from "@/lib/blob";
 import type { NodeDraft } from "@/lib/board-utils";
 import { embedNodeSize, parseEmbed } from "@/lib/embed";
+import {
+  copyCachedImageDimensions,
+  deleteCachedImageDimensions,
+  fillImageSize,
+  fitImageSize,
+  getCachedImageDimensions,
+  measureImageSize,
+  recenterPosition,
+} from "@/lib/image-size";
 import { extractPdfMarkdown } from "@/lib/pdf-parser";
 import { getRealtimeClientId } from "@/lib/realtime-client-id";
 import {
@@ -102,8 +111,10 @@ async function handOffLocalImage(
   }
   const node = useBoardStore.getState().nodes.find((n) => n.id === nodeId);
   if (node?.data.kind === "image" && node.data.src === localSrc) {
+    copyCachedImageDimensions(localSrc, remoteSrc);
     useBoardStore.getState().updateNodeData(nodeId, { src: remoteSrc });
   }
+  deleteCachedImageDimensions(localSrc);
   URL.revokeObjectURL(localSrc);
 }
 
@@ -153,6 +164,7 @@ export function useBoardActions(boardId: string) {
   const { data: session } = authClient.useSession();
   const userId = session?.user?.id;
   const processingPendingIds = useRef(new Set<string>());
+  const fitRequestVersions = useRef(new Map<string, number>());
 
   const uploadFile = useCallback(
     async (
@@ -187,11 +199,12 @@ export function useBoardActions(boardId: string) {
         case "text":
           return { kind: "text", text: draft.text };
         case "image":
-          if ("url" in draft) return draft;
+          if ("url" in draft) return { ...draft, fit: "contain" };
           return {
             kind: "image",
             objectKey: await uploadFile(draft.file, onProgress),
             alt: draft.alt,
+            fit: "contain",
           };
         case "pdf": {
           if (!("file" in draft)) {
@@ -226,18 +239,77 @@ export function useBoardActions(boardId: string) {
 
       processingPendingIds.current.add(pendingId);
       const fileBacked = isFileDraft(draft);
+      const initialStyle = draftStyle(draft);
+      let promotedNodeId: string | null = null;
       useBoardStore.getState().updatePendingNode(pendingId, {
         phase: fileBacked ? "uploading" : "saving",
         progress: fileBacked ? 0 : undefined,
         error: undefined,
       });
 
+      // Fit newly dropped/pasted images to their natural aspect ratio instead
+      // of leaving them inside a square frame. Local raster files resolve via
+      // createImageBitmap in a few milliseconds; remote URLs (e.g. GIFs) fit
+      // as soon as they finish loading, even if the node was already promoted.
+      const fitMeasurement =
+        draft.kind === "image" && initialPending.data.preview.kind === "image"
+          ? measureImageSize(
+              initialPending.data.preview.src,
+              "file" in draft ? draft.file : undefined,
+            ).then((natural) => {
+              if (!natural) return;
+              const fitted = fitImageSize(natural, initialStyle.width);
+              const state = useBoardStore.getState();
+              if (promotedNodeId === null) {
+                const pending = state.pendingNodes.find(
+                  (node) => node.id === pendingId,
+                );
+                if (!pending) return;
+                if (
+                  !sizesMatch(pendingSize(pending, initialStyle), initialStyle)
+                ) {
+                  return;
+                }
+                state.resizePendingNode(pendingId, fitted);
+                return;
+              }
+              const promotedNode = state.nodes.find(
+                (node) => node.id === promotedNodeId,
+              );
+              if (
+                !promotedNode ||
+                promotedNode.data.kind !== "image" ||
+                promotedNode.data.fit !== "contain"
+              ) {
+                return;
+              }
+              if (!sizesMatch(nodeSize(promotedNode), initialStyle)) return;
+              if (sizesMatch(fitted, initialStyle)) return;
+              state.updateNodeLayout(promotedNodeId, { style: fitted });
+              updateNode({
+                nodeId: promotedNodeId,
+                style: fitted,
+                realtimeSourceId: getRealtimeClientId(),
+              }).catch((error) => console.error("node resize failed", error));
+            })
+          : null;
+
+      const waitForFastFit =
+        fitMeasurement !== null &&
+        fileBacked &&
+        draft.kind === "image" &&
+        typeof createImageBitmap === "function" &&
+        draft.file.type !== "image/svg+xml";
+
       try {
-        const data = await draftToData(draft, (percentage) => {
-          useBoardStore.getState().updatePendingNode(pendingId, {
-            progress: percentage,
-          });
-        });
+        const [data] = await Promise.all([
+          draftToData(draft, (percentage) => {
+            useBoardStore.getState().updatePendingNode(pendingId, {
+              progress: percentage,
+            });
+          }),
+          waitForFastFit ? fitMeasurement : null,
+        ]);
         const stateBeforeCreate = useBoardStore.getState();
         const currentBeforeCreate = stateBeforeCreate.pendingNodes.find(
           (node) => node.id === pendingId,
@@ -256,7 +328,7 @@ export function useBoardActions(boardId: string) {
         });
 
         const beforeCreate = currentBeforeCreate ?? initialPending;
-        const beforeCreateStyle = pendingSize(beforeCreate, draftStyle(draft));
+        const beforeCreateStyle = pendingSize(beforeCreate, initialStyle);
         // New nodes go on top of everything already on the board.
         const zIndex = frontZIndex();
         const nodeId = await createNode({
@@ -308,6 +380,7 @@ export function useBoardActions(boardId: string) {
           }
           return;
         }
+        promotedNodeId = nodeId;
         if (localSrc && clientData.kind === "image") {
           void handOffLocalImage(nodeId, localSrc, clientData.src);
         }
@@ -463,18 +536,100 @@ export function useBoardActions(boardId: string) {
 
   const setImageFit = useCallback(
     (nodeId: string, fit: "cover" | "contain") => {
-      useBoardStore.setState((s) => ({
-        nodes: s.nodes.map((n) =>
-          n.id === nodeId && n.data.kind === "image"
-            ? ({ ...n, data: { ...n.data, fit } } as BoardNode)
-            : n,
-        ),
-      }));
-      patchImageNode({
-        nodeId,
-        fit,
-        realtimeSourceId: getRealtimeClientId(),
-      }).catch((e) => console.error("image fit failed", e));
+      const node = useBoardStore.getState().nodes.find((n) => n.id === nodeId);
+      if (!node || node.data.kind !== "image") return;
+
+      const version = (fitRequestVersions.current.get(nodeId) ?? 0) + 1;
+      fitRequestVersions.current.set(nodeId, version);
+
+      const applyFit = (nextStyle?: NodeDimensions) => {
+        const current = useBoardStore
+          .getState()
+          .nodes.find((n) => n.id === nodeId);
+        if (!current || current.data.kind !== "image") return;
+        if (fitRequestVersions.current.get(nodeId) !== version) return;
+
+        const currentSize = nodeSize(current);
+        const sizeChanged =
+          nextStyle !== undefined && !sizesMatch(currentSize, nextStyle);
+        if (current.data.fit === fit && !sizeChanged) return;
+
+        const style = sizeChanged ? nextStyle : undefined;
+        const position = style
+          ? recenterPosition(current.position, currentSize, style)
+          : undefined;
+
+        useBoardStore.getState().updateNodeLayout(nodeId, {
+          ...(style ? { style } : {}),
+          ...(position ? { position } : {}),
+          data: { fit },
+        });
+        patchImageNode({
+          nodeId,
+          fit,
+          ...(style ? { style } : {}),
+          ...(position ? { position } : {}),
+          realtimeSourceId: getRealtimeClientId(),
+        }).catch((e) => console.error("image fit failed", e));
+      };
+
+      if (fit === "cover") {
+        applyFit(fillImageSize(nodeSize(node)));
+        return;
+      }
+
+      const cached = getCachedImageDimensions(node.data.src);
+      if (cached) {
+        const currentSize = nodeSize(node);
+        applyFit(
+          fitImageSize(cached, Math.max(currentSize.width, currentSize.height)),
+        );
+        return;
+      }
+
+      // Rare cache miss: switch fit optimistically, then resize and persist
+      // once the image's natural dimensions resolve.
+      const previousFit = node.data.fit;
+      useBoardStore.getState().updateNodeLayout(nodeId, { data: { fit } });
+      void measureImageSize(node.data.src).then((natural) => {
+        if (fitRequestVersions.current.get(nodeId) !== version) return;
+        const current = useBoardStore
+          .getState()
+          .nodes.find((n) => n.id === nodeId);
+        if (!current || current.data.kind !== "image") return;
+        if (!natural) {
+          if (previousFit !== fit) {
+            patchImageNode({
+              nodeId,
+              fit,
+              realtimeSourceId: getRealtimeClientId(),
+            }).catch((e) => console.error("image fit failed", e));
+          }
+          return;
+        }
+        const currentSize = nodeSize(current);
+        const fitted = fitImageSize(
+          natural,
+          Math.max(currentSize.width, currentSize.height),
+        );
+        const sizeChanged = !sizesMatch(currentSize, fitted);
+        if (previousFit === fit && !sizeChanged) return;
+        const position = sizeChanged
+          ? recenterPosition(current.position, currentSize, fitted)
+          : undefined;
+        useBoardStore.getState().updateNodeLayout(nodeId, {
+          ...(sizeChanged ? { style: fitted } : {}),
+          ...(position ? { position } : {}),
+          data: { fit },
+        });
+        patchImageNode({
+          nodeId,
+          fit,
+          ...(sizeChanged ? { style: fitted } : {}),
+          ...(position ? { position } : {}),
+          realtimeSourceId: getRealtimeClientId(),
+        }).catch((e) => console.error("image fit failed", e));
+      });
     },
     [],
   );
@@ -493,16 +648,49 @@ export function useBoardActions(boardId: string) {
         .nodes.find((node) => node.id === nodeId);
       const previousSrc =
         previous?.data.kind === "image" ? previous.data.src : null;
+      const previousSize = previous ? nodeSize(previous) : null;
+      const previousPosition = previous ? previous.position : null;
+      const isFitMode =
+        previous?.data.kind === "image" && previous.data.fit === "contain";
       const localSrc = URL.createObjectURL(blob);
-      useBoardStore.getState().updateNodeData(nodeId, { src: localSrc });
+
+      const croppedDims =
+        typeof createImageBitmap === "function"
+          ? await measureImageSize(localSrc, file)
+          : null;
+      const nextStyle =
+        isFitMode && croppedDims && previousSize
+          ? fitImageSize(
+              croppedDims,
+              Math.max(previousSize.width, previousSize.height),
+            )
+          : undefined;
+      const sizeChanged =
+        nextStyle !== undefined &&
+        previousSize !== null &&
+        !sizesMatch(previousSize, nextStyle);
+      const styleUpdate = sizeChanged ? nextStyle : undefined;
+      const positionUpdate =
+        styleUpdate && previousSize && previousPosition
+          ? recenterPosition(previousPosition, previousSize, styleUpdate)
+          : undefined;
+
+      useBoardStore.getState().updateNodeLayout(nodeId, {
+        ...(styleUpdate ? { style: styleUpdate } : {}),
+        ...(positionUpdate ? { position: positionUpdate } : {}),
+        data: { src: localSrc },
+      });
       try {
         const objectKey = await uploadFile(file);
         await patchImageNode({
           nodeId,
           objectKey,
+          ...(styleUpdate ? { style: styleUpdate } : {}),
+          ...(positionUpdate ? { position: positionUpdate } : {}),
           realtimeSourceId: getRealtimeClientId(),
         });
         if (previousSrc?.startsWith("blob:") && previousSrc !== localSrc) {
+          deleteCachedImageDimensions(previousSrc);
           URL.revokeObjectURL(previousSrc);
         }
         void handOffLocalImage(
@@ -519,8 +707,15 @@ export function useBoardActions(boardId: string) {
           current?.data.kind === "image" &&
           current.data.src === localSrc
         ) {
-          useBoardStore.getState().updateNodeData(nodeId, { src: previousSrc });
+          useBoardStore.getState().updateNodeLayout(nodeId, {
+            ...(styleUpdate && previousSize ? { style: previousSize } : {}),
+            ...(positionUpdate && previousPosition
+              ? { position: previousPosition }
+              : {}),
+            data: { src: previousSrc },
+          });
         }
+        deleteCachedImageDimensions(localSrc);
         URL.revokeObjectURL(localSrc);
         throw error;
       }
