@@ -7,6 +7,7 @@ import { type ComponentProps, useEffect, useState } from "react";
  * unauthorized image leaves the placeholder under it showing instead of the
  * browser's broken-image icon. Loads through `Image` because SVG `<image>`
  * has no `complete` flag to catch a load that finished before hydration.
+ * Blur-fades in once loaded, like the preview around it.
  */
 export function BoardPreviewImage({
   href,
@@ -25,5 +26,5 @@ export function BoardPreviewImage({
   }, [href]);
 
   if (!loaded) return null;
-  return <image href={href} className="animate-in fade-in" {...props} />;
+  return <image href={href} className="animate-node-enter" {...props} />;
 }
