@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardNode, PendingNode } from "@/lib/store";
-import { useBoardStore } from "@/lib/store";
+import { nodeSize, useBoardStore } from "@/lib/store";
 
 const persistedNode = (id = "node-1"): BoardNode => ({
   id,
@@ -318,5 +318,79 @@ describe("remote node events", () => {
       measured: { width: 320, height: 200 },
     });
     expect(useBoardStore.getState().selectedNode?.id).toBe("node-real");
+  });
+
+  it("updates pending node dimensions via resizePendingNode", () => {
+    useBoardStore.getState().addPendingNode({
+      ...pendingNode(),
+      style: { width: 240, height: 240 },
+    });
+
+    useBoardStore
+      .getState()
+      .resizePendingNode("pending:1", { width: 160, height: 240 });
+
+    expect(useBoardStore.getState().pendingNodes[0]).toMatchObject({
+      width: 160,
+      height: 240,
+      style: { width: 160, height: 240 },
+    });
+  });
+
+  it("updates node layout, data, and selectedNode together via updateNodeLayout", () => {
+    const img: BoardNode = {
+      id: "img-1",
+      type: "image",
+      position: { x: 100, y: 100 },
+      style: { width: 240, height: 240 },
+      selected: true,
+      data: { kind: "image", src: "/api/files/img-1", fit: "cover" },
+    };
+    useBoardStore.getState().setNodes("board-a", [img]);
+
+    useBoardStore.getState().updateNodeLayout("img-1", {
+      position: { x: 140, y: 100 },
+      style: { width: 160, height: 240 },
+      data: { fit: "contain" },
+    });
+
+    const updated = useBoardStore.getState().nodes[0];
+    expect(updated).toMatchObject({
+      position: { x: 140, y: 100 },
+      width: 160,
+      height: 240,
+      style: { width: 160, height: 240 },
+      data: { kind: "image", src: "/api/files/img-1", fit: "contain" },
+    });
+    expect(updated && nodeSize(updated)).toEqual({ width: 160, height: 240 });
+    expect(useBoardStore.getState().selectedNode).toEqual(updated);
+  });
+
+  it("clears stale local width/height overrides when a remote style update arrives", () => {
+    const img: BoardNode = {
+      id: "img-1",
+      type: "image",
+      position: { x: 100, y: 100 },
+      width: 300,
+      height: 300,
+      style: { width: 240, height: 240 },
+      measured: { width: 300, height: 300 },
+      data: { kind: "image", src: "/api/files/img-1", fit: "cover" },
+    };
+    useBoardStore.getState().setNodes("board-a", [img]);
+
+    useBoardStore.getState().upsertRemoteNode({
+      id: "img-1",
+      type: "image",
+      position: { x: 150, y: 100 },
+      style: { width: 200, height: 300 },
+      data: { kind: "image", src: "/api/files/img-1", fit: "contain" },
+    });
+
+    const updated = useBoardStore.getState().nodes[0];
+    expect(updated?.width).toBeUndefined();
+    expect(updated?.height).toBeUndefined();
+    expect(updated?.style).toEqual({ width: 200, height: 300 });
+    expect(updated && nodeSize(updated)).toEqual({ width: 200, height: 300 });
   });
 });

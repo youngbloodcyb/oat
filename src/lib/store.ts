@@ -1,6 +1,7 @@
 import { applyNodeChanges, type Node, type NodeChange } from "@xyflow/react";
 import { create } from "zustand";
 import type { ClientNode, NodeData } from "@/db/schema";
+import { deleteCachedImageDimensions } from "@/lib/image-size";
 import { DEFAULT_STYLE } from "@/lib/node-style";
 
 // The server (drizzle via src/services) is the source of truth. These types
@@ -65,8 +66,11 @@ const isBoardNode = (node: CanvasNode): node is BoardNode =>
 const isLocalSrc = (src: string) => src.startsWith("blob:");
 
 function revokeBlobUrl(src: string) {
-  if (isLocalSrc(src) && typeof URL.revokeObjectURL === "function") {
-    URL.revokeObjectURL(src);
+  if (isLocalSrc(src)) {
+    deleteCachedImageDimensions(src);
+    if (typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(src);
+    }
   }
 }
 
@@ -98,10 +102,20 @@ function mergePreservingLocalState(
     isLocalSrc(existing.data.src)
       ? { ...incoming.data, src: existing.data.src }
       : incoming.data;
+  const incomingStyle = incoming.style as
+    | { width?: unknown; height?: unknown }
+    | undefined;
+  const resizedRemotely =
+    !existing.resizing &&
+    typeof incomingStyle?.width === "number" &&
+    typeof incomingStyle?.height === "number";
   return {
     ...existing,
     ...incoming,
     data,
+    // Clear local React Flow width/height overrides from an earlier resize so
+    // an incoming style change actually resizes the node on screen.
+    ...(resizedRemotely ? { width: undefined, height: undefined } : {}),
     // Keep UI-only state that the server doesn't know about.
     selected: existing.selected,
     dragging: existing.dragging,
@@ -153,8 +167,8 @@ export const nodeSize = (
   const style = node.style as { width?: number; height?: number } | undefined;
   const def = DEFAULT_STYLE[node.type];
   return {
-    width: node.measured?.width ?? style?.width ?? def.width,
-    height: node.measured?.height ?? style?.height ?? def.height,
+    width: node.width ?? style?.width ?? node.measured?.width ?? def.width,
+    height: node.height ?? style?.height ?? node.measured?.height ?? def.height,
   };
 };
 
@@ -184,6 +198,10 @@ type BoardState = {
   selectNode: (id: string) => boolean;
   addPendingNode: (node: PendingNode) => void;
   updatePendingNode: (id: string, patch: Partial<PendingNodeData>) => void;
+  resizePendingNode: (
+    id: string,
+    style: { width: number; height: number },
+  ) => void;
   removePendingNode: (id: string) => void;
   promotePendingNode: (id: string, node: BoardNode) => boolean;
   upsertRemoteNode: (node: BoardNode) => void;
@@ -193,6 +211,15 @@ type BoardState = {
   ) => void;
   // Local, optimistic data merge (persisted separately via a mutation).
   updateNodeData: (id: string, patch: Partial<BoardNodeData>) => void;
+  // Local, optimistic layout + data update (persisted separately via a mutation).
+  updateNodeLayout: (
+    id: string,
+    patch: {
+      position?: { x: number; y: number };
+      style?: { width: number; height: number };
+      data?: Partial<BoardNodeData>;
+    },
+  ) => void;
 };
 
 export const useBoardStore = create<BoardState>((set, get) => ({
@@ -277,6 +304,19 @@ export const useBoardStore = create<BoardState>((set, get) => ({
         node.id === id ? { ...node, data: { ...node.data, ...patch } } : node,
       ),
     }),
+  resizePendingNode: (id, style) =>
+    set({
+      pendingNodes: get().pendingNodes.map((node) =>
+        node.id === id
+          ? {
+              ...node,
+              width: style.width,
+              height: style.height,
+              style: { ...node.style, ...style },
+            }
+          : node,
+      ),
+    }),
   removePendingNode: (id) => {
     const pending = get().pendingNodes.find((node) => node.id === id);
     if (pending) revokePendingPreview(pending);
@@ -358,6 +398,30 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     const nodes = get().nodes.map((n) =>
       n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as BoardNode) : n,
     );
+    set({
+      nodes,
+      selectedNode:
+        get().selectedNode?.id === id
+          ? (nodes.find((n) => n.id === id) ?? null)
+          : get().selectedNode,
+    });
+  },
+  updateNodeLayout: (id, patch) => {
+    const nodes = get().nodes.map((n) => {
+      if (n.id !== id) return n;
+      return {
+        ...n,
+        ...(patch.position ? { position: patch.position } : {}),
+        ...(patch.style
+          ? {
+              width: patch.style.width,
+              height: patch.style.height,
+              style: { ...n.style, ...patch.style },
+            }
+          : {}),
+        ...(patch.data ? { data: { ...n.data, ...patch.data } } : {}),
+      } as BoardNode;
+    });
     set({
       nodes,
       selectedNode:
