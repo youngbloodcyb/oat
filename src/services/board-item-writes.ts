@@ -21,11 +21,11 @@ function toNode(item: BoardAddition): { type: NodeType; data: NodeData } {
       data: { kind: "text", text: textToHtml(item.text) },
     };
   }
-  // Same detection as pasting a URL: a link to a .pdf becomes a PDF node.
   const draft = detectFromText(item.url);
-  return draft.kind === "pdf" && "url" in draft
-    ? { type: "pdf", data: { kind: "pdf", url: draft.url, name: draft.name } }
-    : { type: "link", data: { kind: "link", url: item.url } };
+  if (draft.kind === "pdf" || draft.kind === "image") {
+    return { type: draft.kind, data: draft };
+  }
+  return { type: "link", data: { kind: "link", url: item.url } };
 }
 
 function sizeOf(node: { type: NodeType; data: NodeData }) {

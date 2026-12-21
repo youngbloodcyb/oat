@@ -4,19 +4,29 @@
 export type NodeDraft =
   | { kind: "link"; url: string }
   | { kind: "text"; text: string }
+  | { kind: "image"; url: string; alt: string }
   | { kind: "image"; file: File; alt: string }
   | { kind: "pdf"; file: File; name: string }
   | { kind: "pdf"; url: string; name: string };
 
-// Text always produces a draft: an http(s) URL becomes a link/pdf, anything
+// Text always produces a draft: an http(s) URL becomes a link, image or PDF, anything
 // else becomes a plain text node.
-export function detectFromText(text: string): NodeDraft {
+export function detectFromText(
+  text: string,
+): Exclude<NodeDraft, { file: File }> {
   let parsed: URL | null = null;
   try {
     parsed = new URL(text.trim());
   } catch {}
 
   if (parsed && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+    if (/\.gif$/i.test(parsed.pathname)) {
+      return {
+        kind: "image",
+        url: parsed.href,
+        alt: parsed.pathname.split("/").pop() ?? "",
+      };
+    }
     if (parsed.pathname.toLowerCase().endsWith(".pdf")) {
       const name = decodeURIComponent(
         parsed.pathname.split("/").pop() || parsed.href,
