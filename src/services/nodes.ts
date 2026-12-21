@@ -109,6 +109,8 @@ export async function patchImageNode(input: {
   nodeId: string;
   fit?: "cover" | "contain";
   objectKey?: string;
+  style?: { width: number; height: number };
+  position?: { x: number; y: number };
   realtimeSourceId?: string;
 }): Promise<void> {
   const user = await requireUser();
@@ -132,15 +134,25 @@ export async function patchImageNode(input: {
 
   const searchText = nodeSearchText(next);
   const embeddingSource = nodeEmbeddingSourceKey(next, searchText);
+  const updatedAt = new Date();
+  const set: Record<string, unknown> = {
+    data: next,
+    searchText,
+    embeddingSource,
+    updatedAt,
+  };
+  if (input.style) {
+    set.width = input.style.width;
+    set.height = input.style.height;
+  }
+  if (input.position) {
+    set.positionX = input.position.x;
+    set.positionY = input.position.y;
+  }
 
   const result = await db
     .update(nodes)
-    .set({
-      data: next,
-      searchText,
-      embeddingSource,
-      updatedAt: new Date(),
-    })
+    .set(set)
     .where(eq(nodes.id, input.nodeId));
   if (result.rowCount === 0) throw new Error("Node not found");
 
@@ -151,10 +163,14 @@ export async function patchImageNode(input: {
     actorUserId: user.id,
     node: toClientNode({
       ...node,
+      positionX: input.position?.x ?? node.positionX,
+      positionY: input.position?.y ?? node.positionY,
+      width: input.style?.width ?? node.width,
+      height: input.style?.height ?? node.height,
       data: next,
       searchText,
       embeddingSource,
-      updatedAt: new Date(),
+      updatedAt,
     }),
   });
 
